@@ -53,19 +53,29 @@ flowchart TD
 
 ---
 
-## 三、底層模組架構盤點 (`core-module`)
+## 三、專案模組架構盤點 (Module Inventory)
 
-根工程坐落於 [core-module/](file:///d:/桌面/MonoRepository/infra-project/core-module/)，共劃分為 **1 個聚合根工程 + 1 個版本治理 BOM + 5 個職責切片模組**：
+本專案採用 **Mono-Repository** 統一架構，包含 **6 大底層基礎設施中台模組 (`core-module`)** 以及 **1 個端到端業務驗證微服務 (`demo-service`)**：
 
-| 模組名稱 | Maven 座標 (GAV) | 打包格式 | 核心職責與導出元件 |
-| :--- | :--- | :---: | :--- |
-| **`core-module`** | `com.infra:core-module:1.0.0-SNAPSHOT` | `pom` | Maven Reactor 聚合工程。統籌全模組編譯、外掛管控（JaCoCo、Javadoc、Surefire）、SonarQube 與 Nexus Deploy 配置。 |
-| **`core-bom`** | `com.infra:core-bom:1.0.0-SNAPSHOT` | `pom` | **版本治理中心**。集中宣告子模組版本，供下游專案在 `<dependencyManagement>` 引入。 |
-| **`core-common`** | `com.infra:core-common:1.0.0-SNAPSHOT` | `jar` | **領域契約核心 (100% Pure Java 21)**。<br>• 模型：`ApiResponse<T>`, `BaseEvent`, `DomainEvent`, `EventEnvelope<T>`, `DelayTaskEnvelope<T>`, `PageDataGottenResult<T>`<br>• 例外：`BaseException`, `CommonErrorCode`<br>• 發號演算法：`SnowflakeIdGenerator`（分散式雪花核心演算法）<br>• 契約 Ports：`DomainEventPublisherPort`, `MessagePublisherPort`, `DelayQueuePublisherPort`, `UserContextHolderPort`, `SnowflakeIdGeneratorPort`, `ContinuousSequenceGeneratorPort`。 |
-| **`core-starter-jpa`** | `com.infra:core-starter-jpa:1.0.0-SNAPSHOT` | `jar` | **持久化審計切片**。<br>• 實體基底：`BaseEntity`（自動填入建立/更新時間與帳號、`@Version` 樂觀鎖）<br>• 倉庫基底：`BaseRepository<T, ID>`<br>• 自動配置：`JpaAuditAutoConfiguration`、`DefaultUserContextAdapter`。 |
-| **`core-starter-kafka`** | `com.infra:core-starter-kafka:1.0.0-SNAPSHOT` | `jar` | **Kafka 訊息與事件發布切片**。<br>• 發送引擎：`InfraKafkaTemplate`（自動寫入 MDC `X-Trace-Id` 標頭）<br>• 領域事件適配器：`KafkaDomainEventPublisherAdapter`（自動映射 Aggregate ID 為分區鍵保序，支援 `publishAll`）<br>• 松散訊息適配器：`KafkaMessagePublisherAdapter`（支援單筆與批次 `publishAll`）<br>• 自動配置：`KafkaStarterAutoConfiguration`。 |
-| **`core-starter-rabbitmq`**| `com.infra:core-starter-rabbitmq:1.0.0-SNAPSHOT` | `jar` | **RabbitMQ 延遲調度切片**。<br>• 發送引擎：`InfraRabbitTemplate`（支援 TTL+死信交換機模式與 `x-delayed-message` 外掛模式，MDC 標頭透傳）<br>• 延遲佇列適配器：`RabbitDelayQueuePublisherAdapter`（實作 `DelayQueuePublisherPort`）<br>• 自動配置：`RabbitStarterAutoConfiguration`。 |
-| **`core-starter-id`** | `com.infra:core-starter-id:1.0.0-SNAPSHOT` | `jar` | **分散式主鍵與業務流水號發號切片**。<br>• 雪花主鍵適配器：`SnowflakeIdGeneratorAdapter`<br>• 連續流水號適配器：`DatabaseSequenceGeneratorAdapter`（基於行級悲觀排他鎖 `SELECT ... FOR UPDATE`，支援日重置與防斷號）<br>• 自動配置：`IdGeneratorAutoConfiguration`。 |
+### 1. 底層共用切片庫 (`core-module`)
+坐落於 [core-module/](file:///d:/桌面/MonoRepository/infra-project/core-module/)，為發布至內部 Nexus 3 私庫的共用基礎設施庫（共劃分為 1 個聚合根工程 + 1 個版本治理 BOM + 5 個職責切片模組）：
+
+| 模組名稱 | Maven 座標 (GAV) | 打包格式 | 技術依賴特徵 | 核心職責與導出元件 |
+| :--- | :--- | :---: | :--- | :--- |
+| **`core-module`** | `com.infra:core-module:1.0.0-SNAPSHOT` | `pom` | Maven Reactor 聚合 | 全模組編譯、外掛管控（JaCoCo、Javadoc、Surefire）、SonarQube 品質門禁與 Nexus Deploy 配置。 |
+| **`core-bom`** | `com.infra:core-bom:1.0.0-SNAPSHOT` | `pom` | 無任何外部 Jar 依賴 | **版本治理中心**。集中宣告所有子模組版本，供下游專案在 `<dependencyManagement>` 引入，鎖定依賴版本。 |
+| **`core-common`** | `com.infra:core-common:1.0.0-SNAPSHOT` | `jar` | 僅依賴 `slf4j-api`<br>*(100% Pure Java 21，零 Spring/JPA/Lombok)* | **領域契約核心**。<br>• 核心模型：`ApiResponse<T>`, `BaseEvent`, `DomainEvent`, `EventEnvelope<T>`, `DelayTaskEnvelope<T>`, `PageDataGottenResult<T>`<br>• 通用例外：`BaseException`, `CommonErrorCode`<br>• 發號演算法：`SnowflakeIdGenerator`（高效能雪花演算法核心）<br>• 契約 Ports：`DomainEventPublisherPort`, `MessagePublisherPort`, `DelayQueuePublisherPort`, `UserContextHolderPort`, `SnowflakeIdGeneratorPort`, `ContinuousSequenceGeneratorPort`。 |
+| **`core-starter-jpa`** | `com.infra:core-starter-jpa:1.0.0-SNAPSHOT` | `jar` | Spring Data JPA<br>*(無 Kafka/RabbitMQ)* | **持久化審計切片**。<br>• 實體基底：`BaseEntity`（自動填入建立/更新時間與帳號、`@Version` 樂觀鎖）<br>• 倉庫基底：`BaseRepository<T, ID>`<br>• 自動配置：`JpaAuditAutoConfiguration`、`DefaultUserContextAdapter`。 |
+| **`core-starter-kafka`** | `com.infra:core-starter-kafka:1.0.0-SNAPSHOT` | `jar` | Spring for Apache Kafka<br>*(無 JPA/RabbitMQ)* | **Kafka 訊息與事件發布切片**。<br>• 發送引擎：`InfraKafkaTemplate`（自動寫入 MDC `X-Trace-Id` 標頭）<br>• 領域事件適配器：`KafkaDomainEventPublisherAdapter`（自動映射 Aggregate ID 為分區鍵保序，支援 `publishAll`）<br>• 松散訊息適配器：`KafkaMessagePublisherAdapter`（支援單筆與批次 `publishAll`）<br>• 自動配置：`KafkaStarterAutoConfiguration`。 |
+| **`core-starter-rabbitmq`**| `com.infra:core-starter-rabbitmq:1.0.0-SNAPSHOT` | `jar` | Spring AMQP / RabbitMQ<br>*(無 JPA/Kafka)* | **RabbitMQ 延遲調度切片**。<br>• 發送引擎：`InfraRabbitTemplate`（支援 TTL+死信交換機模式與 `x-delayed-message` 外掛模式，MDC 標頭透傳）<br>• 延遲佇列適配器：`RabbitDelayQueuePublisherAdapter`（實作 `DelayQueuePublisherPort`）<br>• 自動配置：`RabbitStarterAutoConfiguration`。 |
+| **`core-starter-id`** | `com.infra:core-starter-id:1.0.0-SNAPSHOT` | `jar` | Spring JDBC / HikariCP<br>*(無 Kafka/RabbitMQ)* | **分散式主鍵與業務流水號發號切片**。<br>• 雪花主鍵適配器：`SnowflakeIdGeneratorAdapter`<br>• 連續流水號適配器：`DatabaseSequenceGeneratorAdapter`（基於行級悲觀排他鎖 `SELECT ... FOR UPDATE`，支援日重置與防斷號）<br>• 註冊宣告器：`@EnableInfraSequence`<br>• 自動配置：`IdGeneratorAutoConfiguration`。 |
+
+### 2. 業務驗證微服務 (`demo-service`)
+坐落於 [demo-service/](file:///d:/桌面/MonoRepository/infra-project/demo-service/)，為實踐六角架構與驗證私庫製品的範例微服務：
+
+| 模組名稱 | Maven 座標 (GAV) | 打包格式 | 技術依賴特徵 | 核心職責與導出元件 |
+| :--- | :--- | :---: | :--- | :--- |
+| **`demo-service`** | `com.infra:demo-service:0.0.1-SNAPSHOT` | `jar` (可執行) | Spring Boot 4.1.0<br>引入 `core-bom` 及上述 5 大 starters，整合 H2/MySQL、Kafka、RabbitMQ | **DDD + CQRS 端到端實戰與私庫驗證微服務**。<br>• 領域層：純 Java 聚合根 `Task`、值物件 `TaskId`/`TaskNo`、領域事件 `TaskCreatedEvent`<br>• CQRS 寫端：`TaskCommandService`（雪花發號、DB 流水號、版本號維護、Kafka 事件發布）<br>• CQRS 讀端：`TaskQueryService`（Direct DB Projection 直接命中 `TaskGottenView` Record）<br>• EDA 與 DLQ：`TaskEventKafkaConsumer`（3 次退避重試後轉發 `task-events.DLT` 死信隊列）<br>• RabbitMQ 延遲拓撲：`demo.delay.ttl.queue` $\rightarrow$ `demo.delay.dlx` $\rightarrow$ `demo.delay.queue`<br>• 互動介面：OpenAPI 3 / Swagger UI (`:8080/swagger-ui.html`)。 |
 
 ---
 
