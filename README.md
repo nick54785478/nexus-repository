@@ -1,6 +1,9 @@
 # Infra Project (企業級基礎設施中台與底層共用中心)
 
-本專案為企業級微服務架構提供統一的 **DevOps 中間件體系**（GitLab + GitLab Runner + SonarQube + Nexus 3 + Kafka + RabbitMQ + MySQL）以及基於 **Spring Boot 4.1.0 + Java 21** 構建的 **六角架構（Ports & Adapters）/ DDD 領域驅動設計多模組底層基礎庫（`core-module`）**。
+本專案為企業級微服務架構打造端到端的 **DevOps 自動化交付與製品治理中心**。核心聚焦於：
+1. **Nexus 3 企業級私有製品庫治理**：建立標準三層製品庫（`maven-releases` 正式庫、`maven-snapshots` 快照庫、`maven-public` 統一聚合群組），提供版本鎖定（BOM）、快照更新策略、憑證動態注入與下游微服務防腐引入機制。
+2. **GitLab CI/CD 全自動化門禁流水線**：透過容器化 GitLab Runner（Maven 3.9 + JDK 21）構建階梯式流水線，實現代碼推送即觸發「單元測試（56 項 100% 通過）$\rightarrow$ JaCoCo 涵蓋率統計 $\rightarrow$ SonarQube 靜態代碼與安全門禁掃描 $\rightarrow$ Nexus 製品自動分發與發布」。
+3. **Spring Boot 4.1.0 + Java 21 六角架構底層切片庫 (`core-module`)**：以純領域防腐、雙重 EDA（Kafka / RabbitMQ）、雙發號體系（Snowflake / DB 悲觀鎖）為核心能力，經由 GitLab CI 自動建置並分發至 Nexus 私庫供全企業微服務按需引入。
 
 ---
 
@@ -267,3 +270,20 @@ infra:
    - 建立正式 Git Tag（如 `v1.0.0`）自動發布正式版至 Nexus 的 `maven-releases` 倉庫。
 
 詳細維運指引與故障排除請參閱 [doc/README.md](file:///d:/桌面/MonoRepository/infra-project/doc/README.md) 技術文件庫。
+
+---
+
+## 九、待辦清單與技術儲備規劃 (Backlog)
+
+為了持續完善企業級基礎設施中台能力，滿足下游業務微服務在非結構化資料儲存、商業報表處理與文件輸出等場景的需求，後續規劃逐步擴充並發布以下切片庫製品至 Nexus 私庫：
+
+| 儲備模組名稱 (規劃中) | 預計 Maven 座標 | 技術選型 / 核心能力 | 解決的業務痛點與應用場景 |
+| :--- | :--- | :--- | :--- |
+| **`core-starter-blob`** | `com.infra:core-starter-blob` | S3 API / MinIO / 阿里雲 OSS / Azure Blob<br>• 定義通用 `BlobStoragePort`<br>• 自動切換底層儲存引擎<br>• 支援預簽名 URL (Presigned URL) 上傳下載與分塊傳輸 | 解決微服務在圖片、音視頻、大檔案附件上傳時對特定雲廠商 SDK 的強耦合，提供統一、防腐且可抽換的物件儲存能力。 |
+| **`core-starter-excel`** | `com.infra:core-starter-excel` | EasyExcel / Apache POI 封裝<br>• 定義 `ExcelExportPort` 與 `ExcelImportPort`<br>• 基於 SAX 模型之低記憶體串流讀寫<br>• 動態表頭、註解式樣式與校驗機制 | 解決傳統 POI 讀寫百萬級龐大資料時容易觸發 OOM（記憶體溢出）的問題，提供極致效能的非同步匯入、匯出與分頁寫入模板。 |
+| **`core-starter-pdf`** | `com.infra:core-starter-pdf` | OpenHTMLtoPDF / iText / PDFBox<br>• 定義 `PdfGeneratorPort`<br>• 支援 Thymeleaf / Freemarker HTML 模板渲染轉 PDF<br>• 內建中文字型快取、水印疊加與電子簽章整合 | 滿足電子發票、出貨合約、對帳單、業務證書等高度客製化排版的文件自動生成與簽署需求。 |
+
+### 擴充設計準則：
+1. **依循六角架構與 DDD 防腐規範**：抽象契約 Port 介面下沉至 `core-common`（純 Java），具體技術實作封裝於各 `core-starter-*`，下游微服務僅依賴 Port 介面進行依賴注入。
+2. **統一納入 BOM 治理**：所有新增模組將同步於 `core-bom` 集中宣告版本，確保企業依賴版本一致性。
+3. **CI/CD 自動化檢測與發布**：維持現行 GitLab CI/CD 標準，全模組單元測試、JaCoCo 覆蓋率、SonarQube 掃描通過後自動發布至 Nexus 3 私庫。
