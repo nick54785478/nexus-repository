@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
+
+    <!-- 
+        綁定上傳認證：
+        1. id 必須與 pom.xml 中的 distributionManagement (nexus-releases, nexus-snapshots) 完全一致。
+        2. 採用環境變數動態注入 (${env.NEXUS_USER}、${env.NEXUS_PASSWORD})，
+           可直接讀取 GitLab CI/CD Variables 設定的憑證，避免帳密明文提交至 Git 倉庫。
+    -->
+    <servers>
+        <server>
+            <id>nexus-releases</id>
+            <username>${env.NEXUS_USER}</username>
+            <password>${env.NEXUS_PASSWORD}</password>
+        </server>
+        <server>
+            <id>nexus-snapshots</id>
+            <username>${env.NEXUS_USER}</username>
+            <password>${env.NEXUS_PASSWORD}</password>
+        </server>
+        <server>
+            <id>nexus-public</id>
+            <username>${env.NEXUS_USER}</username>
+            <password>${env.NEXUS_PASSWORD}</password>
+        </server>
+    </servers>
+
+    <!-- 
+        統一依賴鏡像：
+        透過 <mirrorOf>*</mirrorOf> 攔截所有依賴下載請求，
+        一律經由容器網路的 Nexus maven-public 群組快取與拉取 (包含 releases, snapshots 與 central 外部套件)。
+    -->
+    <mirrors>
+        <mirror>
+            <id>nexus-public</id>
+            <mirrorOf>*</mirrorOf>
+            <name>Infra Nexus Public Group</name>
+            <url>http://infra-nexus:8081/repository/maven-public/</url>
+        </mirror>
+    </mirrors>
+
+</settings>

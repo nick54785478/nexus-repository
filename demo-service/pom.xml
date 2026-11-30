@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.infra</groupId>
+        <artifactId>core-module</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../core-module/pom.xml</relativePath>
+    </parent>
+
+    <groupId>com.infra</groupId>
+    <artifactId>demo-service</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>jar</packaging>
+
+    <name>demo-service</name>
+    <description>Infra Project Nexus Private Library Integration Demo &amp; OpenAPI Verification Service</description>
+
+    <properties>
+        <java.version>21</java.version>
+        <maven.compiler.source>21</maven.compiler.source>
+        <maven.compiler.target>21</maven.compiler.target>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <nexus.url>http://localhost:8081</nexus.url>
+        <springdoc.version>2.8.5</springdoc.version>
+    </properties>
+
+    <!-- 1. 引入內部中台 core-bom 進行全域依賴版本治理 -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.infra</groupId>
+                <artifactId>core-bom</artifactId>
+                <version>1.0.0-SNAPSHOT</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <!-- 2. 按需引入中台基礎設施 Starter 切片 (由 core-bom 鎖定版本) -->
+    <dependencies>
+        <!-- Web MVC 框架 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-web</artifactId>
+        </dependency>
+
+        <!-- SpringDoc OpenAPI 3 / Swagger UI 整合 -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
+        </dependency>
+
+        <!-- 中台契約與領域模型 (Pure Java) -->
+        <dependency>
+            <groupId>com.infra</groupId>
+            <artifactId>core-common</artifactId>
+        </dependency>
+
+        <!-- 中台分散式 ID (雪花演算法) 與業務連續流水號 (DB 取號鎖) 切片 -->
+        <dependency>
+            <groupId>com.infra</groupId>
+            <artifactId>core-starter-id</artifactId>
+        </dependency>
+
+        <!-- 中台 JPA 自動審計與基礎持久化切片 -->
+        <dependency>
+            <groupId>com.infra</groupId>
+            <artifactId>core-starter-jpa</artifactId>
+        </dependency>
+
+        <!-- 中台 Kafka 領域事件與訊息發布切片 -->
+        <dependency>
+            <groupId>com.infra</groupId>
+            <artifactId>core-starter-kafka</artifactId>
+        </dependency>
+
+        <!-- 中台 RabbitMQ 死信延遲調度切片 -->
+        <dependency>
+            <groupId>com.infra</groupId>
+            <artifactId>core-starter-rabbitmq</artifactId>
+        </dependency>
+
+        <!-- 本地輕量內嵌 H2 資料庫 (驗證零外部相依) -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Spring Boot 4 H2 Web Console 獨立切片模組 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-h2console</artifactId>
+        </dependency>
+
+        <!-- Lombok (僅用於表現層與應用層，領域層 Aggregate 嚴格禁止使用) -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- 單元與整合測試 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <!-- 3. Nexus 私庫設定：統一導向 maven-public 虛擬聚合端點 (支援 Snapshots) -->
+    <repositories>
+        <repository>
+            <id>infra-nexus-public</id>
+            <name>Infra Nexus Public Group</name>
+            <url>${nexus.url}/repository/maven-public/</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>true</enabled>
+                <updatePolicy>always</updatePolicy>
+            </snapshots>
+        </repository>
+    </repositories>
+
+    <pluginRepositories>
+        <pluginRepository>
+            <id>infra-nexus-public</id>
+            <name>Infra Nexus Public Group</name>
+            <url>${nexus.url}/repository/maven-public/</url>
+            <releases>
+                <enabled>true</enabled>
+            </releases>
+            <snapshots>
+                <enabled>true</enabled>
+            </snapshots>
+        </pluginRepository>
+    </pluginRepositories>
+
+    <build>
+        <plugins>
+            <!-- 業務服務標準 Spring Boot 可執行 Fat JAR 外掛 -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

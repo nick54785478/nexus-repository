@@ -1,0 +1,116 @@
+name: infra-devops
+
+services:
+  # 1. Git 原始碼託管與 CI/CD 觸發中心
+  gitlab:
+    image: gitlab/gitlab-ce:latest
+    container_name: infra-gitlab
+    hostname: 'infra-gitlab'
+    environment:
+      TZ: 'Asia/Taipei'
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://localhost:8888'
+        gitlab_rails['gitlab_shell_ssh_port'] = 2224
+        puma['worker_processes'] = 2
+        sidekiq['concurrency'] = 10
+        prometheus_monitoring['enable'] = false
+    ports:
+      - "8888:8888"
+      - "2224:22"
+    volumes:
+      - infra-gitlab-config:/etc/gitlab
+      - infra-gitlab-logs:/var/log/gitlab
+      - infra-gitlab-data:/var/opt/gitlab
+    shm_size: '256m'
+    networks:
+      - infra-net
+
+  # 2. CI/CD 任務執行器
+  gitlab-runner:
+    image: gitlab/gitlab-runner:latest
+    container_name: infra-gitlab-runner
+    environment:
+      TZ: 'Asia/Taipei'
+    volumes:
+      - infra-gitlab-runner-config:/etc/gitlab-runner
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      - gitlab
+    networks:
+      - infra-net
+
+  # 3. 程式碼品質靜態掃描
+  sonarqube:
+    image: sonarqube:lts-community
+    container_name: infra-sonarqube
+    ports:
+      - "9000:9000"
+    environment:
+      TZ: 'Asia/Taipei'
+      SONAR_JDBC_URL: jdbc:postgresql://infra-sonarqube-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: sonarpassword
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    volumes:
+      - infra-sonarqube-data:/opt/sonarqube/data
+      - infra-sonarqube-extensions:/opt/sonarqube/extensions
+      - infra-sonarqube-logs:/opt/sonarqube/logs
+    depends_on:
+      sonarqube-db:
+        condition: service_healthy
+    networks:
+      - infra-net
+
+  sonarqube-db:
+    image: postgres:15-alpine
+    container_name: infra-sonarqube-db
+    environment:
+      TZ: 'Asia/Taipei'
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: sonarpassword
+      POSTGRES_DB: sonar
+    volumes:
+      - infra-sonarqube-postgresql:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - infra-net
+
+  # 4. Maven 私有製品庫
+  nexus:
+    image: sonatype/nexus3:latest
+    container_name: infra-nexus
+    ports:
+      - "8081:8081"
+    environment:
+      TZ: 'Asia/Taipei'
+      INSTALL4J_ADD_VM_PARAMS: "-Xms1g -Xmx2g -XX:MaxDirectMemorySize=2g -Djava.util.prefs.userRoot=/nexus-data/javaprefs"
+    volumes:
+      - infra-nexus-data:/nexus-data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/service/rest/v1/status"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 90s
+    networks:
+      - infra-net
+
+volumes:
+  infra-gitlab-config:
+  infra-gitlab-logs:
+  infra-gitlab-data:
+  infra-gitlab-runner-config:
+  infra-sonarqube-data:
+  infra-sonarqube-extensions:
+  infra-sonarqube-logs:
+  infra-sonarqube-postgresql:
+  infra-nexus-data:
+
+networks:
+  infra-net:
+    name: infra_devops_net
+    driver: bridge

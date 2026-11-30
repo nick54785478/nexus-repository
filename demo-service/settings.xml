@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<settings xmlns="http://maven.apache.org/SETTINGS/1.0.0"
+          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+          xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
+
+    <!-- 1. 私庫認證配置：支援環境變數注入 (${env.NEXUS_USER} / ${env.NEXUS_PASSWORD}) 或預設 ci-deployer 帳號 -->
+    <servers>
+        <server>
+            <id>infra-nexus-public</id>
+            <username>${env.NEXUS_USER:-ci-deployer}</username>
+            <password>${env.NEXUS_PASSWORD:-password123}</password>
+        </server>
+        <server>
+            <id>nexus-public</id>
+            <username>${env.NEXUS_USER:-ci-deployer}</username>
+            <password>${env.NEXUS_PASSWORD:-password123}</password>
+        </server>
+    </servers>
+
+    <!-- 2. 全域鏡像導向本機 Nexus maven-public 統一虛擬聚合端點 (Port 8081) -->
+    <mirrors>
+        <mirror>
+            <id>infra-nexus-public</id>
+            <mirrorOf>*</mirrorOf>
+            <name>Infra Nexus Public Group</name>
+            <url>http://localhost:8081/repository/maven-public/</url>
+        </mirror>
+    </mirrors>
+
+    <!-- 3. 預設啟用 Snapshot 快照版下載支援 -->
+    <profiles>
+        <profile>
+            <id>nexus-profile</id>
+            <activation>
+                <activeByDefault>true</activeByDefault>
+            </activation>
+            <repositories>
+                <repository>
+                    <id>infra-nexus-public</id>
+                    <url>http://localhost:8081/repository/maven-public/</url>
+                    <releases>
+                        <enabled>true</enabled>
+                    </releases>
+                    <snapshots>
+                        <enabled>true</enabled>
+                        <updatePolicy>always</updatePolicy>
+                    </snapshots>
+                </repository>
+            </repositories>
+        </profile>
+    </profiles>
+
+</settings>
