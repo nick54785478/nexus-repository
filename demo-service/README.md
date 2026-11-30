@@ -96,7 +96,13 @@ Maven 的標準安全規範**嚴格禁止在 `pom.xml` 中寫入帳號密碼**�
   1. 開啟 **Settings** (`Ctrl + Alt + S`) $\rightarrow$ **Build, Execution, Deployment** $\rightarrow$ **Build Tools** $\rightarrow$ **Maven**。
   2. 勾選 **User settings file** 的 **Override**。
   3. 選擇 `demo-service/settings.xml`。
-  4. 重新載入 Maven 即可順利拉取私庫製品。
+  4. 重新載入 Maven（點選 Maven 面板左上角 🔄 **Reload All Maven Projects**）即可順利拉取私庫製品。
+
+### 3. 如何驗證配置成功？
+若想確認 IDEA 是否正確透過專案的 `settings.xml` 讀取 Nexus 私庫：
+1. **檢查本地全域環境**：確保本機全域 `~/.m2/settings.xml` 中未配置 Nexus 資訊（或為乾淨空白設定）。
+2. **觀察 IDEA 依賴解析**：在 IDEA Maven 面板點選 🔄 **Reload All Maven Projects**，觀察底部 **Build / Sync** 控制台日誌，顯示綠色勾勾 `BUILD SUCCESS`，且程式碼中引用 `com.infra.*` 無任何紅字即表示成功。
+3. **執行 Lifecycle 編譯驗證**：在 Maven 面板展開 `demo-service` $\rightarrow$ **Lifecycle**，雙擊 **`clean`** 後雙擊 **`compile`**，控制台輸出 `[INFO] BUILD SUCCESS` 即驗證完成。
 
 ---
 
