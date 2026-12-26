@@ -10,9 +10,12 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.redisson.api.RAtomicLong;
+import org.redisson.api.RBucket;
+import org.redisson.api.RKeys;
+import org.redisson.api.RedissonClient;
+import org.redisson.client.codec.StringCodec;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.data.redis.core.ValueOperations;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
@@ -26,7 +29,6 @@ import java.util.function.Supplier;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,14 +39,20 @@ import static org.mockito.Mockito.when;
  * @since 1.0.0
  */
 @ExtendWith(MockitoExtension.class)
-@DisplayName("RedisCacheOperatorImpl (純 JSON / TTL Jitter / 防穿透 / 防擊穿) 單元測試")
+@DisplayName("RedisCacheOperatorImpl (Redisson StringCodec 純 JSON / TTL Jitter / 防穿透 / 防擊穿) 單元測試")
 class RedisCacheOperatorImplTest {
 
     @Mock
-    private StringRedisTemplate stringRedisTemplate;
+    private RedissonClient redissonClient;
 
     @Mock
-    private ValueOperations<String, String> valueOperations;
+    private RBucket<String> bucket;
+
+    @Mock
+    private RAtomicLong atomicLong;
+
+    @Mock
+    private RKeys keys;
 
     @Mock
     private ObjectProvider<DistributedLockOperator> distributedLockOperatorProvider;
@@ -63,9 +71,8 @@ class RedisCacheOperatorImplTest {
     void setUp() {
         objectMapper = JsonMapper.builder().build();
         properties = new RedisSdkProperties();
-        lenient().when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
         cacheOperator = new RedisCacheOperatorImpl(
-                stringRedisTemplate,
+                redissonClient,
                 objectMapper,
                 new RedisKeyPrefixResolver("order-service"),
                 properties,
@@ -75,21 +82,23 @@ class RedisCacheOperatorImplTest {
 
     /**
      * Feature: 純 JSON 寫入與隨機 TTL Jitter 防雪崩
-     * Scenario: 呼叫 set() 寫入 Record 物件時以純 JSON 儲存並施加 0% ~ +10% TTL 抖動
+     * Scenario: 呼叫 set() 寫入 Record 物件時以 Redisson StringCodec 純 JSON 儲存並施加 0% ~ +10% TTL 抖動
      * Given ttlJitterPercent=10 且 baseTtl=100s
      * When 呼叫 set("product:1001", ProductDto, Duration.ofSeconds(100))
-     * Then Redis 應寫入純 JSON（不含 @class）且實際 TTL 介於 100s ~ 110s 之間
+     * Then Redis 應透過 StringCodec 寫入純 JSON（不含 @class）且實際 TTL 介於 100s ~ 110s 之間
      */
     @Test
     @DisplayName("Feature: Redis 快取 - Scenario: 純 JSON 序列化寫入並施加 TTL 隨機抖動防雪崩")
     void shouldWritePureJsonWithTtlJitter() {
+        when(redissonClient.<String>getBucket("order-service:cache:product:1001", StringCodec.INSTANCE))
+                .thenReturn(bucket);
         ProductDto product = new ProductDto(1001L, "機械鍵盤");
 
         cacheOperator.set("product:1001", product, Duration.ofSeconds(100));
 
         ArgumentCaptor<String> jsonCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Duration> ttlCaptor = ArgumentCaptor.forClass(Duration.class);
-        verify(valueOperations).set(eq("order-service:cache:product:1001"), jsonCaptor.capture(), ttlCaptor.capture());
+        verify(bucket).set(jsonCaptor.capture(), ttlCaptor.capture());
 
         assertThat(jsonCaptor.getValue()).contains("\"id\":1001").contains("機械鍵盤").doesNotContain("@class");
         assertThat(ttlCaptor.getValue())
@@ -108,14 +117,18 @@ class RedisCacheOperatorImplTest {
     @DisplayName("Feature: Redis 快取 - Scenario: 支援 TypeReference 泛型反序列化與空值佔位防穿透")
     void shouldSupportTypeReferenceAndCacheNullValuesAgainstPenetration() {
         String listJson = objectMapper.writeValueAsString(List.of(new ProductDto(1L, "A"), new ProductDto(2L, "B")));
-        when(valueOperations.get("order-service:cache:products:hot")).thenReturn(listJson);
+        when(redissonClient.<String>getBucket("order-service:cache:products:hot", StringCodec.INSTANCE))
+                .thenReturn(bucket);
+        when(bucket.get()).thenReturn(listJson);
 
         Optional<List<ProductDto>> hotList = cacheOperator.get("products:hot", new TypeReference<>() {});
         assertThat(hotList).isPresent();
         assertThat(hotList.get()).hasSize(2).extracting(ProductDto::name).containsExactly("A", "B");
 
         // 首次查無資料 -> 寫入空值佔位
-        when(valueOperations.get("order-service:cache:product:missing")).thenReturn(null, RedisCacheOperatorImpl.NULL_PLACEHOLDER);
+        when(redissonClient.<String>getBucket("order-service:cache:product:missing", StringCodec.INSTANCE))
+                .thenReturn(bucket);
+        when(bucket.get()).thenReturn(null, RedisCacheOperatorImpl.NULL_PLACEHOLDER);
         AtomicInteger dbCalls = new AtomicInteger(0);
 
         ProductDto first = cacheOperator.getOrLoad("product:missing", ProductDto.class, Duration.ofMinutes(5), () -> {
@@ -123,8 +136,7 @@ class RedisCacheOperatorImplTest {
             return null;
         });
         assertThat(first).isNull();
-        verify(valueOperations).set("order-service:cache:product:missing",
-                RedisCacheOperatorImpl.NULL_PLACEHOLDER, Duration.ofSeconds(30));
+        verify(bucket).set(RedisCacheOperatorImpl.NULL_PLACEHOLDER, Duration.ofSeconds(30));
 
         // 第二次命中空值佔位 -> 直接攔截不回源
         ProductDto second = cacheOperator.getOrLoad("product:missing", ProductDto.class, Duration.ofMinutes(5), () -> {
@@ -147,7 +159,9 @@ class RedisCacheOperatorImplTest {
     @SuppressWarnings("unchecked")
     void shouldSkipLoaderWhenDoubleCheckHitsInGetOrLoadWithLock() {
         String cachedJson = objectMapper.writeValueAsString(new ProductDto(77L, "熱點商品"));
-        when(valueOperations.get("order-service:cache:product:77")).thenReturn(null, cachedJson);
+        when(redissonClient.<String>getBucket("order-service:cache:product:77", StringCodec.INSTANCE))
+                .thenReturn(bucket);
+        when(bucket.get()).thenReturn(null, cachedJson);
         when(distributedLockOperatorProvider.getIfAvailable()).thenReturn(distributedLockOperator);
         when(distributedLockOperator.executeWithLock(eq("cache-load:product:77"), eq(Duration.ofSeconds(2)), any(Supplier.class)))
                 .thenAnswer(inv -> ((Supplier<?>) inv.getArgument(2)).get());
@@ -165,20 +179,25 @@ class RedisCacheOperatorImplTest {
     }
 
     /**
-     * Feature: 原子計數器首次建立自動設定過期時間
-     * Scenario: increment 首次建立 (回傳值等於 delta) 時設定 ttlIfAbsent
-     * Given increment 回傳 1L (delta=1L)
-     * When 呼叫 increment("login:fail:u1", 1L, Duration.ofMinutes(15))
-     * Then 應自動呼叫 expire 設定 15 分鐘過期時間
+     * Feature: 原子計數器首次建立自動設定過期時間與批次刪除
+     * Scenario: increment 首次建立 (回傳值等於 delta) 時設定 ttlIfAbsent，並支援多鍵批次刪除
+     * Given RAtomicLong.addAndGet 回傳 1L (delta=1L) 且 RKeys.delete 回傳 2L
+     * When 呼叫 increment("login:fail:u1", 1L, Duration.ofMinutes(15)) 與 delete(List.of("k1", "k2"))
+     * Then 應自動呼叫 expire 設定 15 分鐘過期時間並正確回傳刪除筆數 2
      */
     @Test
-    @DisplayName("Feature: Redis 快取 - Scenario: increment 首次建立自動套用過期時間")
+    @DisplayName("Feature: Redis 快取 - Scenario: increment 首次建立自動套用過期時間並支援批次刪除")
     void shouldSetExpireOnFirstIncrement() {
-        when(valueOperations.increment("order-service:cache:login:fail:u1", 1L)).thenReturn(1L);
+        when(redissonClient.getAtomicLong("order-service:cache:login:fail:u1")).thenReturn(atomicLong);
+        when(atomicLong.addAndGet(1L)).thenReturn(1L);
+        when(redissonClient.getKeys()).thenReturn(keys);
+        when(keys.delete("order-service:cache:k1", "order-service:cache:k2")).thenReturn(2L);
 
         long count = cacheOperator.increment("login:fail:u1", 1L, Duration.ofMinutes(15));
+        long deleted = cacheOperator.delete(List.of("k1", "k2"));
 
         assertThat(count).isEqualTo(1L);
-        verify(stringRedisTemplate).expire("order-service:cache:login:fail:u1", Duration.ofMinutes(15));
+        assertThat(deleted).isEqualTo(2L);
+        verify(atomicLong).expire(Duration.ofMinutes(15));
     }
 }

@@ -19,29 +19,28 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
-import org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Duration;
 
 /**
- * Redis SDK 自動裝配入口類別 (路線 B：Redisson 4.x + {@code StringRedisTemplate} + Jackson 3)
+ * Redis SDK 自動裝配入口類別 (路線 B：Redisson 4.x 原生引擎 + {@code StringCodec} + Jackson 3)
  * <p>
  * <b>【自動裝配能力】</b>
  * <ul>
  *   <li>{@link RedisKeyPrefixResolver}：全域 Key 命名空間隔離（優先 {@code blcpgt.redis.key-prefix}，次之 {@code spring.application.name}）。</li>
  *   <li>{@link DistributedLockOperator}：基於 Redisson {@code RLock}（內建 Watchdog 自動續期與公平鎖）。</li>
  *   <li>{@link RateLimiter}：基於 Redisson {@code RRateLimiter} 令牌桶限流。</li>
- *   <li>{@link CacheOperator}：基於 {@code StringRedisTemplate} + 單例 Jackson 3 {@code ObjectMapper}（防雪崩／防穿透／防擊穿）。</li>
- *   <li>{@link IdempotencyStore}：基於 {@code StringRedisTemplate} 原子 {@code SET NX EX} 冪等防重。</li>
+ *   <li>{@link CacheOperator}：基於 Redisson {@code RBucket(StringCodec)} + 單例 Jackson 3 {@code ObjectMapper}（防雪崩／防穿透／防擊穿）。</li>
+ *   <li>{@link IdempotencyStore}：基於 Redisson {@code RBucket(StringCodec)} 原生原子 {@code SET NX PX} 冪等防重。</li>
  * </ul>
- * 所有對外 Port 皆標註 {@link ConditionalOnMissingBean} 並具備獨立子開關，下游微服務可自由覆蓋或按需停用。
+ * 所有對外 Port 皆標註 {@link ConditionalOnMissingBean} 並具備獨立子開關，下游微服務可自由覆蓋或按需停用；
+ * 四大能力皆統一走 Redisson 原生指令，徹底免除 Spring Data Redis 橋接版本差異風險。
  * </p>
  *
  * @author blcpgt
@@ -49,7 +48,6 @@ import java.time.Duration;
  */
 @AutoConfiguration(after = {
         RedissonAutoConfigurationV4.class,
-        DataRedisAutoConfiguration.class,
         JacksonAutoConfiguration.class
 })
 @ConditionalOnProperty(prefix = "blcpgt.redis", name = "enabled", havingValue = "true", matchIfMissing = true)
@@ -74,7 +72,7 @@ public class RedisSdkAutoConfiguration {
     }
 
     /**
-     * Redisson 4.x 能力自動裝配分支（分散式鎖 Watchdog 與令牌桶限流器）
+     * Redisson 4.x 全能力自動裝配分支（分散式鎖 Watchdog、令牌桶限流、純 JSON 快取與原子冪等）
      */
     @Configuration(proxyBeanMethods = false)
     @ConditionalOnClass(RedissonClient.class)
@@ -133,19 +131,11 @@ public class RedisSdkAutoConfiguration {
                 RedisKeyPrefixResolver keyPrefixResolver) {
             return new RedissonRateLimiterImpl(redissonClient, keyPrefixResolver);
         }
-    }
-
-    /**
-     * Spring Data Redis 純字串 + Jackson 3 能力自動裝配分支（純 JSON 快取與冪等去重）
-     */
-    @Configuration(proxyBeanMethods = false)
-    @ConditionalOnClass(StringRedisTemplate.class)
-    static class StringRedisCapabilitiesConfiguration {
 
         /**
          * 註冊預設的純 JSON 快取操作器 ({@link CacheOperator})
          *
-         * @param stringRedisTemplate             純字串 Redis 模板
+         * @param redissonClient                  Redisson 用戶端（搭配 {@code StringCodec} 儲存純 UTF-8 JSON）
          * @param objectMapperProvider            容器單例 Jackson 3 {@link ObjectMapper} 提供者
          * @param keyPrefixResolver               命名空間前綴解析器
          * @param properties                      Redis SDK 配置屬性
@@ -153,18 +143,18 @@ public class RedisSdkAutoConfiguration {
          * @return {@link RedisCacheOperatorImpl}
          */
         @Bean
-        @ConditionalOnBean(StringRedisTemplate.class)
+        @ConditionalOnBean(RedissonClient.class)
         @ConditionalOnMissingBean(CacheOperator.class)
         @ConditionalOnProperty(prefix = "blcpgt.redis.cache", name = "enabled", havingValue = "true", matchIfMissing = true)
         public CacheOperator cacheOperator(
-                StringRedisTemplate stringRedisTemplate,
+                RedissonClient redissonClient,
                 ObjectProvider<ObjectMapper> objectMapperProvider,
                 RedisKeyPrefixResolver keyPrefixResolver,
                 RedisSdkProperties properties,
                 ObjectProvider<DistributedLockOperator> distributedLockOperatorProvider) {
             ObjectMapper objectMapper = objectMapperProvider.getIfAvailable(() -> JsonMapper.builder().build());
             return new RedisCacheOperatorImpl(
-                    stringRedisTemplate,
+                    redissonClient,
                     objectMapper,
                     keyPrefixResolver,
                     properties,
@@ -175,20 +165,20 @@ public class RedisSdkAutoConfiguration {
         /**
          * 註冊預設的 Redis 冪等去重儲存 ({@link IdempotencyStore})
          *
-         * @param stringRedisTemplate 純字串 Redis 模板
-         * @param keyPrefixResolver   命名空間前綴解析器
-         * @param properties          Redis SDK 配置屬性
+         * @param redissonClient    Redisson 用戶端（原生原子 {@code SET NX PX}）
+         * @param keyPrefixResolver 命名空間前綴解析器
+         * @param properties        Redis SDK 配置屬性
          * @return {@link RedisIdempotencyStoreImpl}
          */
         @Bean
-        @ConditionalOnBean(StringRedisTemplate.class)
+        @ConditionalOnBean(RedissonClient.class)
         @ConditionalOnMissingBean(IdempotencyStore.class)
         @ConditionalOnProperty(prefix = "blcpgt.redis.idempotency", name = "enabled", havingValue = "true", matchIfMissing = true)
         public IdempotencyStore idempotencyStore(
-                StringRedisTemplate stringRedisTemplate,
+                RedissonClient redissonClient,
                 RedisKeyPrefixResolver keyPrefixResolver,
                 RedisSdkProperties properties) {
-            return new RedisIdempotencyStoreImpl(stringRedisTemplate, keyPrefixResolver, properties);
+            return new RedisIdempotencyStoreImpl(redissonClient, keyPrefixResolver, properties);
         }
     }
 }

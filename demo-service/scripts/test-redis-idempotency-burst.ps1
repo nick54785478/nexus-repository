@@ -31,10 +31,22 @@ $workerBlock = {
         ttlSeconds      = $ttl
         simulateFailure = $false
     } | ConvertTo-Json -Compress))
-    $resp = Invoke-WebRequest -Uri $url -Method POST `
-        -Headers @{ "X-Trace-Id" = "trace-idem-burst-$idx" } `
-        -ContentType "application/json; charset=utf-8" -Body $bodyBytes -UseBasicParsing
-    $data = ($resp.Content | ConvertFrom-Json).data
+    $req = [System.Net.HttpWebRequest]::Create($url)
+    $req.Method = "POST"
+    $req.ContentType = "application/json; charset=utf-8"
+    $req.Accept = "application/json"
+    $req.Headers.Add("X-Trace-Id", "trace-idem-burst-$idx")
+    $req.Timeout = 30000
+    $req.ContentLength = $bodyBytes.Length
+    $reqStream = $req.GetRequestStream()
+    $reqStream.Write($bodyBytes, 0, $bodyBytes.Length)
+    $reqStream.Close()
+    $resp = $req.GetResponse()
+    $reader = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+    $raw = $reader.ReadToEnd()
+    $reader.Close()
+    $resp.Close()
+    $data = ($raw | ConvertFrom-Json).data
     return [pscustomobject]@{
         ClickNo   = $idx
         RequestId = $data.requestId
@@ -54,8 +66,8 @@ $jobs | Remove-Job
 
 $results | Format-Table ClickNo, RequestId, Accepted, Duplicate, Message -AutoSize
 
-$acceptedCount = ($results | Where-Object { $_.Accepted -eq $true }).Count
-$dupCount = ($results | Where-Object { $_.Duplicate -eq $true }).Count
+$acceptedCount = @($results | Where-Object { $_.Accepted -eq $true }).Count
+$dupCount = @($results | Where-Object { $_.Duplicate -eq $true }).Count
 Write-Host "併發連點統計：首次受理 (accepted=true) = $acceptedCount 筆 ｜ 冪等攔截 (duplicate=true) = $dupCount 筆" `
     -ForegroundColor $(if ($acceptedCount -eq 1 -and $dupCount -eq ($ClickCount - 1)) { "Green" } else { "Red" })
 
@@ -64,14 +76,27 @@ Write-Host ""
 Write-Host "-> 驗證「模擬失敗主動釋放冪等鍵 -> 再次重試成功」流程：" -ForegroundColor Yellow
 $retryId = "$RequestId-RETRY"
 
-$failBody = [System.Text.Encoding]::UTF8.GetBytes((@{
-    requestId = $retryId; ttlSeconds = $TtlSeconds; simulateFailure = $true
-} | ConvertTo-Json -Compress))
-$failResp = (Invoke-WebRequest -Uri $Endpoint -Method POST -ContentType "application/json; charset=utf-8" -Body $failBody -UseBasicParsing).Content | ConvertFrom-Json
+function Invoke-IdemPost([hashtable]$Body) {
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Compress))
+    $req = [System.Net.HttpWebRequest]::Create($Endpoint)
+    $req.Method = "POST"
+    $req.ContentType = "application/json; charset=utf-8"
+    $req.Accept = "application/json"
+    $req.Timeout = 30000
+    $req.ContentLength = $bytes.Length
+    $reqStream = $req.GetRequestStream()
+    $reqStream.Write($bytes, 0, $bytes.Length)
+    $reqStream.Close()
+    $resp = $req.GetResponse()
+    $reader = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+    $raw = $reader.ReadToEnd()
+    $reader.Close()
+    $resp.Close()
+    return ($raw | ConvertFrom-Json)
+}
+
+$failResp = Invoke-IdemPost @{ requestId = $retryId; ttlSeconds = $TtlSeconds; simulateFailure = $true }
 Write-Host "  1) simulateFailure=true  -> accepted=$($failResp.data.accepted), releasedOnFailure=$($failResp.data.releasedOnFailure)" -ForegroundColor Yellow
 
-$retryBody = [System.Text.Encoding]::UTF8.GetBytes((@{
-    requestId = $retryId; ttlSeconds = $TtlSeconds; simulateFailure = $false
-} | ConvertTo-Json -Compress))
-$retryResp = (Invoke-WebRequest -Uri $Endpoint -Method POST -ContentType "application/json; charset=utf-8" -Body $retryBody -UseBasicParsing).Content | ConvertFrom-Json
+$retryResp = Invoke-IdemPost @{ requestId = $retryId; ttlSeconds = $TtlSeconds; simulateFailure = $false }
 Write-Host "  2) 重送相同 RequestId    -> accepted=$($retryResp.data.accepted), duplicate=$($retryResp.data.duplicate)" -ForegroundColor $(if ($retryResp.data.accepted) { "Green" } else { "Red" })

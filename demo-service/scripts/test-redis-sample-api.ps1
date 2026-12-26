@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Redis Sample API 端到端自動化驗證腳本 (涵蓋分散式鎖、高併發秒殺、限流 + JPA 落庫、冪等、熱點快取)
 .DESCRIPTION
@@ -51,28 +51,35 @@ function Invoke-Api {
     )
 
     $url = "$ApiBase$Path"
-    $headers = @{ "X-Trace-Id" = $TraceId }
-    $params = @{
-        Uri             = $url
-        Method          = $Method
-        Headers         = $headers
-        UseBasicParsing = $true
-        TimeoutSec      = 30
+    $req = [System.Net.HttpWebRequest]::Create($url)
+    $req.Method = $Method
+    $req.Accept = "application/json"
+    $req.Timeout = 30000
+    if (-not [string]::IsNullOrWhiteSpace($TraceId)) {
+        $req.Headers.Add("X-Trace-Id", $TraceId)
     }
 
     if ($null -ne $Body) {
         $json = $Body | ConvertTo-Json -Depth 10 -Compress
-        $params.ContentType = "application/json; charset=utf-8"
-        $params.Body = [System.Text.Encoding]::UTF8.GetBytes($json)
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+        $req.ContentType = "application/json; charset=utf-8"
+        $req.ContentLength = $bytes.Length
+        $reqStream = $req.GetRequestStream()
+        $reqStream.Write($bytes, 0, $bytes.Length)
+        $reqStream.Close()
     }
 
     try {
-        $resp = Invoke-WebRequest @params
-        $content = $resp.Content
+        $resp = $req.GetResponse()
+        $statusCode = [int]$resp.StatusCode
+        $reader = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        $content = $reader.ReadToEnd()
+        $reader.Close()
+        $resp.Close()
         $parsed = $null
         try { $parsed = $content | ConvertFrom-Json } catch { }
         return [pscustomobject]@{
-            StatusCode = [int]$resp.StatusCode
+            StatusCode = $statusCode
             Body       = $parsed
             Raw        = $content
         }
@@ -85,6 +92,7 @@ function Invoke-Api {
         $reader = New-Object System.IO.StreamReader($webResp.GetResponseStream(), [System.Text.Encoding]::UTF8)
         $rawBody = $reader.ReadToEnd()
         $reader.Close()
+        $webResp.Close()
         $parsed = $null
         try { $parsed = $rawBody | ConvertFrom-Json } catch { }
         return [pscustomobject]@{
@@ -143,9 +151,16 @@ $jobA = Start-Job -ScriptBlock {
     $body = [System.Text.Encoding]::UTF8.GetBytes((@{
         lockKey = $key; holdMillis = 2500; waitSeconds = 3; fairLock = $false; leaseSeconds = 0
     } | ConvertTo-Json -Compress))
+    $req = [System.Net.HttpWebRequest]::Create("$url/lock/execute")
+    $req.Method = "POST"
+    $req.ContentType = "application/json; charset=utf-8"
+    $req.ContentLength = $body.Length
+    $s = $req.GetRequestStream(); $s.Write($body, 0, $body.Length); $s.Close()
     try {
-        $r = Invoke-WebRequest -Uri "$url/lock/execute" -Method POST -ContentType "application/json" -Body $body -UseBasicParsing
-        return [int]$r.StatusCode
+        $r = $req.GetResponse()
+        $code = [int]$r.StatusCode
+        $r.Close()
+        return $code
     } catch [System.Net.WebException] {
         return [int]$_.Exception.Response.StatusCode
     }

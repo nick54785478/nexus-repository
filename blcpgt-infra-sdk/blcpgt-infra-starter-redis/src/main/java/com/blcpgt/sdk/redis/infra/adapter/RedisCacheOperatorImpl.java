@@ -5,8 +5,11 @@ import com.blcpgt.sdk.redis.application.port.DistributedLockOperator;
 import com.blcpgt.sdk.redis.config.RedisSdkProperties;
 import com.blcpgt.sdk.redis.infra.support.RedisKeyPrefixResolver;
 import lombok.extern.slf4j.Slf4j;
+import org.redisson.api.RAtomicLong;
+import org.redisson.api.RBucket;
+import org.redisson.api.RedissonClient;
+import org.redisson.client.codec.StringCodec;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.data.redis.core.StringRedisTemplate;
 import tools.jackson.core.JacksonException;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.ObjectMapper;
@@ -20,10 +23,11 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Supplier;
 
 /**
- * {@link CacheOperator} 之預設實作類別 (SDK Outbound Adapter — {@code StringRedisTemplate} + Jackson 3)
+ * {@link CacheOperator} 之預設實作類別 (SDK Outbound Adapter — Redisson {@code StringCodec} + Jackson 3)
  * <p>
  * <b>【架構定位與防護機制】</b><br>
- * 統一以純 UTF-8 JSON 字串儲存於 Redis（零 {@code @class} 類別路徑耦合，與 Kafka / RabbitMQ 切片同軌），並內建：
+ * 直接透過 {@link RedissonClient} 搭配 {@link StringCodec#INSTANCE} 以純 UTF-8 JSON 字串儲存於 Redis
+ * （零 {@code @class} 類別路徑耦合，且完全避開 Spring Data Redis 橋接版本差異），並內建：
  * <ul>
  *   <li><b>防快取雪崩</b>：依 {@code blcpgt.redis.cache.ttl-jitter-percent} 對 TTL 施加隨機正向抖動。</li>
  *   <li><b>防快取穿透</b>：於 {@code getOrLoad} 查無資料時寫入短 TTL 空值佔位標記 {@value #NULL_PLACEHOLDER}。</li>
@@ -48,9 +52,9 @@ public class RedisCacheOperatorImpl implements CacheOperator {
     private static final String CACHE_LOAD_LOCK_PREFIX = "cache-load:";
 
     /**
-     * Spring Data Redis 純字串操作模板
+     * Redisson 用戶端（搭配 {@link StringCodec#INSTANCE} 存取純 UTF-8 JSON）
      */
-    private final StringRedisTemplate stringRedisTemplate;
+    private final RedissonClient redissonClient;
 
     /**
      * Spring 容器單例 Jackson 3 {@link ObjectMapper}
@@ -75,19 +79,19 @@ public class RedisCacheOperatorImpl implements CacheOperator {
     /**
      * 建構快取操作適配器
      *
-     * @param stringRedisTemplate             純字串 Redis 模板
+     * @param redissonClient                  Redisson 用戶端
      * @param objectMapper                    Jackson 3 {@link ObjectMapper}
      * @param keyPrefixResolver               命名空間前綴解析器
      * @param properties                      Redis SDK 配置屬性
      * @param distributedLockOperatorProvider 可選分散式鎖操作器提供者
      */
     public RedisCacheOperatorImpl(
-            StringRedisTemplate stringRedisTemplate,
+            RedissonClient redissonClient,
             ObjectMapper objectMapper,
             RedisKeyPrefixResolver keyPrefixResolver,
             RedisSdkProperties properties,
             ObjectProvider<DistributedLockOperator> distributedLockOperatorProvider) {
-        this.stringRedisTemplate = Objects.requireNonNull(stringRedisTemplate, "stringRedisTemplate 不得為 null");
+        this.redissonClient = Objects.requireNonNull(redissonClient, "redissonClient 不得為 null");
         this.objectMapper = Objects.requireNonNull(objectMapper, "objectMapper 不得為 null");
         this.keyPrefixResolver = Objects.requireNonNull(keyPrefixResolver, "keyPrefixResolver 不得為 null");
         this.properties = Objects.requireNonNull(properties, "properties 不得為 null");
@@ -108,7 +112,7 @@ public class RedisCacheOperatorImpl implements CacheOperator {
         Duration effectiveTtl = applyJitter(resolveTtl(ttl));
         String json = serialize(fullKey, value);
 
-        stringRedisTemplate.opsForValue().set(fullKey, json, effectiveTtl);
+        stringBucket(fullKey).set(json, effectiveTtl);
         log.debug("[Redis-Cache] 已寫入快取: Key=[{}], EffectiveTTL=[{}ms]", fullKey, effectiveTtl.toMillis());
     }
 
@@ -124,7 +128,7 @@ public class RedisCacheOperatorImpl implements CacheOperator {
     public <T> Optional<T> get(String key, Class<T> type) {
         Objects.requireNonNull(type, "目標型別 (type) 不得為 null");
         String fullKey = keyPrefixResolver.cacheKey(key);
-        String raw = stringRedisTemplate.opsForValue().get(fullKey);
+        String raw = stringBucket(fullKey).get();
         if (raw == null || NULL_PLACEHOLDER.equals(raw)) {
             return Optional.empty();
         }
@@ -143,7 +147,7 @@ public class RedisCacheOperatorImpl implements CacheOperator {
     public <T> Optional<T> get(String key, TypeReference<T> typeRef) {
         Objects.requireNonNull(typeRef, "目標泛型參考 (typeRef) 不得為 null");
         String fullKey = keyPrefixResolver.cacheKey(key);
-        String raw = stringRedisTemplate.opsForValue().get(fullKey);
+        String raw = stringBucket(fullKey).get();
         if (raw == null || NULL_PLACEHOLDER.equals(raw)) {
             return Optional.empty();
         }
@@ -166,7 +170,7 @@ public class RedisCacheOperatorImpl implements CacheOperator {
         Objects.requireNonNull(loader, "資料載入器 (loader) 不得為 null");
 
         String fullKey = keyPrefixResolver.cacheKey(key);
-        String raw = stringRedisTemplate.opsForValue().get(fullKey);
+        String raw = stringBucket(fullKey).get();
         if (raw != null) {
             // 命中空值佔位符 -> 直接攔截返回 null，避免穿透打向資料庫
             if (NULL_PLACEHOLDER.equals(raw)) {
@@ -203,7 +207,7 @@ public class RedisCacheOperatorImpl implements CacheOperator {
 
         // 1. 無鎖快速路徑：命中快取或空值佔位直接返回
         String fullKey = keyPrefixResolver.cacheKey(key);
-        String firstRead = stringRedisTemplate.opsForValue().get(fullKey);
+        String firstRead = stringBucket(fullKey).get();
         if (firstRead != null) {
             return NULL_PLACEHOLDER.equals(firstRead) ? null : deserialize(fullKey, firstRead, type);
         }
@@ -219,7 +223,7 @@ public class RedisCacheOperatorImpl implements CacheOperator {
 
         // 3. 搶佔單飛互斥鎖並執行 Double-Check，確保僅一個執行緒回源查詢資料庫
         return lockOperator.executeWithLock(CACHE_LOAD_LOCK_PREFIX + key, lockWaitTime, () -> {
-            String secondRead = stringRedisTemplate.opsForValue().get(fullKey);
+            String secondRead = stringBucket(fullKey).get();
             if (secondRead != null) {
                 log.debug("[Redis-Cache] Double-Check 命中快取，免除重複回源: Key=[{}]", fullKey);
                 return NULL_PLACEHOLDER.equals(secondRead) ? null : deserialize(fullKey, secondRead, type);
@@ -231,7 +235,7 @@ public class RedisCacheOperatorImpl implements CacheOperator {
     @Override
     public boolean delete(String key) {
         String fullKey = keyPrefixResolver.cacheKey(key);
-        return Boolean.TRUE.equals(stringRedisTemplate.delete(fullKey));
+        return stringBucket(fullKey).delete();
     }
 
     @Override
@@ -246,33 +250,42 @@ public class RedisCacheOperatorImpl implements CacheOperator {
         if (fullKeys.isEmpty()) {
             return 0L;
         }
-        Long deleted = stringRedisTemplate.delete(fullKeys);
-        return deleted != null ? deleted : 0L;
+        return redissonClient.getKeys().delete(fullKeys.toArray(String[]::new));
     }
 
     @Override
     public boolean exists(String key) {
         String fullKey = keyPrefixResolver.cacheKey(key);
-        return Boolean.TRUE.equals(stringRedisTemplate.hasKey(fullKey));
+        return stringBucket(fullKey).isExists();
     }
 
     @Override
     public boolean expire(String key, Duration ttl) {
         Objects.requireNonNull(ttl, "過期時間 (ttl) 不得為 null");
         String fullKey = keyPrefixResolver.cacheKey(key);
-        return Boolean.TRUE.equals(stringRedisTemplate.expire(fullKey, ttl));
+        return stringBucket(fullKey).expire(ttl);
     }
 
     @Override
     public long increment(String key, long delta, Duration ttlIfAbsent) {
         String fullKey = keyPrefixResolver.cacheKey(key);
-        Long result = stringRedisTemplate.opsForValue().increment(fullKey, delta);
-        long value = result != null ? result : 0L;
+        RAtomicLong counter = redissonClient.getAtomicLong(fullKey);
+        long value = counter.addAndGet(delta);
         // 首次建立計數器（當前值等於本次增量）時設定過期時間，避免計數器永久殘留
         if (ttlIfAbsent != null && !ttlIfAbsent.isZero() && !ttlIfAbsent.isNegative() && value == delta) {
-            stringRedisTemplate.expire(fullKey, ttlIfAbsent);
+            counter.expire(ttlIfAbsent);
         }
         return value;
+    }
+
+    /**
+     * 取得使用純 UTF-8 字串編解碼器 ({@link StringCodec#INSTANCE}) 之 Redisson Bucket
+     *
+     * @param fullKey 含命名空間前綴之完整 Redis 鍵名
+     * @return 純字串 {@link RBucket}
+     */
+    private RBucket<String> stringBucket(String fullKey) {
+        return redissonClient.getBucket(fullKey, StringCodec.INSTANCE);
     }
 
     /**
@@ -292,7 +305,7 @@ public class RedisCacheOperatorImpl implements CacheOperator {
                 Duration safeNullTtl = (nullTtl != null && !nullTtl.isNegative() && !nullTtl.isZero())
                         ? nullTtl
                         : Duration.ofSeconds(30);
-                stringRedisTemplate.opsForValue().set(fullKey, NULL_PLACEHOLDER, safeNullTtl);
+                stringBucket(fullKey).set(NULL_PLACEHOLDER, safeNullTtl);
                 log.debug("[Redis-Cache] 回源結果為 null，已寫入防穿透空值佔位: Key=[{}], NullTTL=[{}s]",
                         fullKey, safeNullTtl.toSeconds());
             }
@@ -300,7 +313,7 @@ public class RedisCacheOperatorImpl implements CacheOperator {
         }
 
         Duration effectiveTtl = applyJitter(resolveTtl(ttl));
-        stringRedisTemplate.opsForValue().set(fullKey, serialize(fullKey, loaded), effectiveTtl);
+        stringBucket(fullKey).set(serialize(fullKey, loaded), effectiveTtl);
         log.debug("[Redis-Cache] 回源載入成功並回填快取: Key=[{}], EffectiveTTL=[{}ms]",
                 fullKey, effectiveTtl.toMillis());
         return loaded;

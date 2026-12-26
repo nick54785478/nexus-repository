@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     TC-02 (情境 02-D) 專項輔助腳本：分散式鎖多併發搶鎖逾時 429 實測
 .DESCRIPTION
@@ -40,15 +40,30 @@ $workerBlock = {
     } | ConvertTo-Json -Compress
     $bodyBytes = [System.Text.Encoding]::UTF8.GetBytes($bodyJson)
 
+    $req = [System.Net.HttpWebRequest]::Create($url)
+    $req.Method = "POST"
+    $req.ContentType = "application/json; charset=utf-8"
+    $req.Accept = "application/json"
+    $req.Headers.Add("X-Trace-Id", $traceId)
+    $req.Timeout = 30000
+    $req.ContentLength = $bodyBytes.Length
+    $reqStream = $req.GetRequestStream()
+    $reqStream.Write($bodyBytes, 0, $bodyBytes.Length)
+    $reqStream.Close()
+
     try {
-        $resp = Invoke-WebRequest -Uri $url -Method POST -Headers @{ "X-Trace-Id" = $traceId } `
-            -ContentType "application/json; charset=utf-8" -Body $bodyBytes -UseBasicParsing -TimeoutSec 30
+        $resp = $req.GetResponse()
+        $reader = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        $raw = $reader.ReadToEnd()
+        $reader.Close()
+        $httpStatus = [int]$resp.StatusCode
+        $resp.Close()
         $sw.Stop()
-        $parsed = $resp.Content | ConvertFrom-Json
+        $parsed = $raw | ConvertFrom-Json
         return [pscustomobject]@{
             Label      = $label
             TraceId    = $traceId
-            HttpStatus = [int]$resp.StatusCode
+            HttpStatus = $httpStatus
             Code       = $parsed.code
             LockMode   = $parsed.data.lockMode
             ElapsedMs  = $sw.ElapsedMilliseconds
@@ -63,16 +78,18 @@ $workerBlock = {
                 LockMode = "-"; ElapsedMs = $sw.ElapsedMilliseconds; Message = $_.Exception.Message
             }
         }
+        $httpStatus = [int]$webResp.StatusCode
         $reader = New-Object System.IO.StreamReader($webResp.GetResponseStream(), [System.Text.Encoding]::UTF8)
         $raw = $reader.ReadToEnd()
         $reader.Close()
+        $webResp.Close()
         $parsed = $null
         try { $parsed = $raw | ConvertFrom-Json } catch { }
         return [pscustomobject]@{
             Label      = $label
             TraceId    = $traceId
-            HttpStatus = [int]$webResp.StatusCode
-            Code       = if ($parsed) { $parsed.code } else { [int]$webResp.StatusCode }
+            HttpStatus = $httpStatus
+            Code       = if ($parsed) { $parsed.code } else { $httpStatus }
             LockMode   = "-"
             ElapsedMs  = $sw.ElapsedMilliseconds
             Message    = if ($parsed) { $parsed.message } else { $raw }
@@ -95,6 +112,6 @@ $jobs | Remove-Job
 
 $results | Format-Table Label, HttpStatus, Code, LockMode, ElapsedMs, Message -AutoSize
 
-$okCount = ($results | Where-Object { $_.HttpStatus -eq 200 }).Count
-$rejectedCount = ($results | Where-Object { $_.HttpStatus -eq 429 -or $_.Code -eq 429 }).Count
+$okCount = @($results | Where-Object { $_.HttpStatus -eq 200 }).Count
+$rejectedCount = @($results | Where-Object { $_.HttpStatus -eq 429 -or $_.Code -eq 429 }).Count
 Write-Host "統計結果：成功取得鎖 = $okCount 筆 ｜ 搶鎖逾時(429) = $rejectedCount 筆" -ForegroundColor $(if ($okCount -eq 1 -and $rejectedCount -eq $Contenders) { "Green" } else { "Yellow" })

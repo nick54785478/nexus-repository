@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     TC-03 專項壓測腳本：電商秒殺「10,000 搶 10」真實寫入 DB 訂單表 (redis_flash_sale_order) 實測
 .DESCRIPTION
@@ -24,12 +24,32 @@ $ErrorActionPreference = "Stop"
 $ApiBase = "$($BaseUrl.TrimEnd('/'))/api/v1/redis-sample"
 $RunTag = Get-Date -Format "HHmmss"
 
+function Invoke-JsonRequest([string]$Method, [string]$Url, [hashtable]$Body = $null, [string]$TraceId = "") {
+    $req = [System.Net.HttpWebRequest]::Create($Url)
+    $req.Method = $Method
+    $req.Accept = "application/json"
+    $req.Timeout = 60000
+    if (-not [string]::IsNullOrWhiteSpace($TraceId)) {
+        $req.Headers.Add("X-Trace-Id", $TraceId)
+    }
+    if ($null -ne $Body) {
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Compress))
+        $req.ContentType = "application/json; charset=utf-8"
+        $req.ContentLength = $bytes.Length
+        $reqStream = $req.GetRequestStream()
+        $reqStream.Write($bytes, 0, $bytes.Length)
+        $reqStream.Close()
+    }
+    $resp = $req.GetResponse()
+    $reader = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+    $raw = $reader.ReadToEnd()
+    $reader.Close()
+    $resp.Close()
+    return ($raw | ConvertFrom-Json).data
+}
+
 function Invoke-PostJson([string]$Url, [hashtable]$Body, [string]$TraceId) {
-    $bytes = [System.Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Compress))
-    $resp = Invoke-WebRequest -Uri $Url -Method POST `
-        -Headers @{ "X-Trace-Id" = $TraceId } `
-        -ContentType "application/json; charset=utf-8" -Body $bytes -UseBasicParsing -TimeoutSec 60
-    return ($resp.Content | ConvertFrom-Json).data
+    return Invoke-JsonRequest -Method "POST" -Url $Url -Body $Body -TraceId $TraceId
 }
 
 Write-Host "==============================================================================" -ForegroundColor Cyan
@@ -71,8 +91,7 @@ Write-Host "  結論：$($lockedData.summary)" -ForegroundColor $(if ($passed) {
 # 3. 查詢 JPA 訂單表 (redis_flash_sale_order) 親眼驗證那 10 筆訂單
 Write-Host ""
 Write-Host "[3/3] 查詢 JPA 訂單表 (GET /concurrency/flash-sale/orders?skuId=$lockedSku)：" -ForegroundColor Cyan
-$ordersResp = Invoke-WebRequest -Uri "$ApiBase/concurrency/flash-sale/orders?skuId=$lockedSku" -Method GET -UseBasicParsing
-$orders = ($ordersResp.Content | ConvertFrom-Json).data
+$orders = Invoke-JsonRequest -Method "GET" -Url "$ApiBase/concurrency/flash-sale/orders?skuId=$lockedSku"
 $orders | Select-Object orderId, skuId, buyerId, lockMode, stockAfterDeduct, traceId, createdOrderAt | Format-Table -AutoSize
 
 Write-Host "驗證總結：DB 訂單表實際查詢筆數 = $($orders.Count) 筆 (預期嚴格等於 $InitialStock 筆)" `

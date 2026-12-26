@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -33,16 +34,23 @@ public class GlobalExceptionHandler {
 
     /**
      * 處理繼承 {@link BaseException} 之標準領域與業務例外
+     * <p>
+     * 依例外內含的 {@code code} 動態映射標準 HTTP 4xx／5xx 狀態碼
+     * （例如 {@code 429} 對應 {@link HttpStatus#TOO_MANY_REQUESTS}、{@code 404} 對應 {@link HttpStatus#NOT_FOUND}）；
+     * 若為自訂多位數業務錯誤碼（如 {@code 40001}），則統一退回 {@link HttpStatus#BAD_REQUEST} ({@code 400})。
+     * </p>
      *
      * @param ex 業務異常
-     * @return 標準失敗回應（優先使用例外內含 {@code traceId}，為空時退回 MDC）
+     * @return 攜帶對應 HTTP 狀態碼與標準失敗回應（優先使用例外內含 {@code traceId}，為空時退回 MDC）
      */
     @ExceptionHandler(BaseException.class)
-    @ResponseStatus(HttpStatus.BAD_REQUEST)
-    public ApiResponse<Void> handleBaseException(BaseException ex) {
+    public ResponseEntity<ApiResponse<Void>> handleBaseException(BaseException ex) {
         String traceId = resolveTraceId(ex.getTraceId());
-        log.warn("[Web-SDK 業務異常] Code=[{}], Message=[{}], TraceId=[{}]", ex.getCode(), ex.getMessage(), traceId);
-        return ApiResponse.failure(ex.getCode(), ex.getMessage(), traceId);
+        HttpStatus httpStatus = resolveHttpStatus(ex.getCode());
+        log.warn("[Web-SDK 業務異常] HttpStatus=[{}], Code=[{}], Message=[{}], TraceId=[{}]",
+                httpStatus.value(), ex.getCode(), ex.getMessage(), traceId);
+        return ResponseEntity.status(httpStatus)
+                .body(ApiResponse.failure(ex.getCode(), ex.getMessage(), traceId));
     }
 
     /**
@@ -101,6 +109,30 @@ public class GlobalExceptionHandler {
         return ApiResponse.failure(CommonErrorCode.INTERNAL_SERVER_ERROR.getCode(), "系統內部未知錯誤，請聯繫管理員", traceId);
     }
 
+    /**
+     * 依業務例外錯誤碼解析對應之標準 HTTP 錯誤狀態碼
+     * <p>
+     * 僅當 {@code code} 對應合法的 HTTP 4xx 或 5xx 狀態碼時直接透傳；
+     * 否則（如自訂 5 位數業務碼 {@code 40001}）退回 {@link HttpStatus#BAD_REQUEST}。
+     * </p>
+     *
+     * @param code 業務例外內含狀態碼
+     * @return 對應之 {@link HttpStatus}
+     */
+    private HttpStatus resolveHttpStatus(int code) {
+        HttpStatus resolved = HttpStatus.resolve(code);
+        if (resolved != null && resolved.isError()) {
+            return resolved;
+        }
+        return HttpStatus.BAD_REQUEST;
+    }
+
+    /**
+     * 解析本次異常回應應回傳之 TraceId（優先使用例外顯式攜帶值，為空時退回 MDC）
+     *
+     * @param explicitTraceId 例外物件中顯式指定的 TraceId
+     * @return 解析後的 TraceId，若皆不存在則回傳 {@code null}
+     */
     private String resolveTraceId(String explicitTraceId) {
         if (explicitTraceId != null && !explicitTraceId.isBlank()) {
             return explicitTraceId;

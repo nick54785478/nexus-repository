@@ -14,7 +14,6 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.data.redis.core.StringRedisTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -38,16 +37,11 @@ class RedisSdkAutoConfigurationTest {
         public RedissonClient redissonClient() {
             return mock(RedissonClient.class);
         }
-
-        @Bean
-        public StringRedisTemplate stringRedisTemplate() {
-            return mock(StringRedisTemplate.class);
-        }
     }
 
     /**
      * Feature: Redis SDK 預設全量自動裝配
-     * Scenario: 同時存在 RedissonClient 與 StringRedisTemplate 時自動裝配全部 4 大 Port 與前綴解析器
+     * Scenario: 僅需存在 RedissonClient 即可自動裝配全部 4 大 Port 與前綴解析器
      * Given spring.application.name=payment-service 且 blcpgt.redis.lock.watchdog-timeout=45s
      * When 啟動容器
      * Then 應裝配全部 4 個 Port、前綴為 "payment-service"，且 Watchdog Customizer 正確套用 45000ms

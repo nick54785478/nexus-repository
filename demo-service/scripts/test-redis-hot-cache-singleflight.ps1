@@ -114,16 +114,16 @@ if ($ShowAll -or $Concurrency -le 20) {
     $sorted | Format-Table ReqNo, HttpStatus, ItemId, LoadedFromDb, LoadedAt, ElapsedMs, Error -AutoSize
 } else {
     Write-Host "  (顯示實際回源筆數 + 前 10 筆樣本；如欲展開全部 $Concurrency 筆請加 -ShowAll)" -ForegroundColor Gray
-    $dbRows = $sorted | Where-Object { $_.LoadedFromDb -eq $true }
-    $sampleRows = $sorted | Select-Object -First 10
-    ($dbRows + $sampleRows | Sort-Object ReqNo -Unique) | Format-Table ReqNo, HttpStatus, ItemId, LoadedFromDb, LoadedAt, ElapsedMs, Error -AutoSize
+    $dbRows = @($sorted | Where-Object { $_.LoadedFromDb -eq $true })
+    $sampleRows = @($sorted | Select-Object -First 10)
+    (@($dbRows + $sampleRows) | Sort-Object ReqNo -Unique) | Format-Table ReqNo, HttpStatus, ItemId, LoadedFromDb, LoadedAt, ElapsedMs, Error -AutoSize
 }
 
-$okCount = ($sorted | Where-Object { $_.HttpStatus -eq 200 }).Count
+$okCount = @($sorted | Where-Object { $_.HttpStatus -eq 200 }).Count
 $failCount = $Concurrency - $okCount
-$dbLoads = ($sorted | Where-Object { $_.LoadedFromDb -eq $true }).Count
-$cacheHits = ($sorted | Where-Object { $_.HttpStatus -eq 200 -and $_.LoadedFromDb -eq $false }).Count
-$distinctTimestamps = ($sorted | Where-Object { $_.HttpStatus -eq 200 } | Select-Object -ExpandProperty LoadedAt -Unique).Count
+$dbLoads = @($sorted | Where-Object { $_.LoadedFromDb -eq $true }).Count
+$cacheHits = @($sorted | Where-Object { $_.HttpStatus -eq 200 -and $_.LoadedFromDb -eq $false }).Count
+$distinctTimestamps = @($sorted | Where-Object { $_.HttpStatus -eq 200 } | Select-Object -ExpandProperty LoadedAt -Unique).Count
 $avgMs = [Math]::Round((($sorted | Measure-Object -Property ElapsedMs -Average).Average), 1)
 $maxMs = ($sorted | Measure-Object -Property ElapsedMs -Maximum).Maximum
 
