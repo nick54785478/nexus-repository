@@ -2,20 +2,47 @@
 
 > **適用 Profile**：`redis`（[application-redis.yml](../src/main/resources/application-redis.yml)；已停用 Kafka / RabbitMQ Listener 自動啟動）  
 > **前置環境**：**僅需本機 Redis**（`localhost:6379`, `--requirepass 0935`）+ 內嵌 H2  
-> **涵蓋控制器**：`RedisSampleController`（`/api/v1/redis-sample`，共 9 支 API）  
-> **JPA 測試表**：`redis_rate_limit_record`（限流放行與 429 攔截明細）、`redis_flash_sale_record`（高併發秒殺壓測歷史）  
+> **涵蓋控制器**：`RedisSampleController`（`/api/v1/redis-sample`，共 10 支 API）  
+> **JPA 測試表**：`redis_rate_limit_record`（限流明細）、`redis_flash_sale_record`（搶購壓測摘要）、`redis_flash_sale_order`（搶購成功訂單明細）  
 > **工具端點**：Swagger UI `http://localhost:8080/swagger-ui.html` ｜ H2 Console `http://localhost:8080/h2-console`（JDBC：`jdbc:h2:mem:testdb`、User：`sa`）
 
 ## 專項輔助腳本索引（連點與併發測試）
 
-| 測試情境 | 腳本檔案 | 說明 |
-| :--- | :--- | :--- |
-| **全量端到端驗收 (TC-01 ~ TC-06)** | [test-redis-sample-api.ps1](../scripts/test-redis-sample-api.ps1) | 一鍵依序跑完全部 9 支 API 與自動斷言 |
-| **TC-02-D 併發搶鎖 429** | [test-redis-lock-contention.ps1](../scripts/test-redis-lock-contention.ps1) | 多併發同時搶同一把鎖，驗證 1 筆成功 + 其餘 429 逾時 |
-| **TC-04 限流連點 429 + JPA 查表** | [test-redis-rate-limit-burst.ps1](../scripts/test-redis-rate-limit-burst.ps1) | 自動清表 → 極速連點觸發 429 → 印出 `redis_rate_limit_record` 落庫明細 |
-| **TC-05 冪等防重連點 + 異常重試** | [test-redis-idempotency-burst.ps1](../scripts/test-redis-idempotency-burst.ps1) | 併發連送相同 `requestId`（僅 1 次受理）並驗證失敗釋放後重試成功 |
-| **TC-06 熱點冷啟動單飛防擊穿** | [test-redis-hot-cache-singleflight.ps1](../scripts/test-redis-hot-cache-singleflight.ps1) | 同時併發查詢未快取商品，驗證僅回源 1 次且 `loadedAt` 全部一致 |
-| **IntelliJ 單步點測** | [redis-sample-api.http](../scripts/redis-sample-api.http) | IDEA 內建 HTTP Client 逐支點擊測試 |
+| 測試情境 | 腳本檔案 | 執行指令（於專案根目錄 `infra-project` 執行） | 說明 |
+| :--- | :--- | :--- | :--- |
+| **全量端到端驗收 (TC-01 ~ TC-06)** | [test-redis-sample-api.ps1](../scripts/test-redis-sample-api.ps1) | `.\demo-service\scripts\test-redis-sample-api.ps1` | 一鍵依序跑完全部 9 支 API 與自動斷言 |
+| **TC-02-D 併發搶鎖 429** | [test-redis-lock-contention.ps1](../scripts/test-redis-lock-contention.ps1) | `.\demo-service\scripts\test-redis-lock-contention.ps1 -HoldMillis 2500 -WaitSeconds 1 -Contenders 2` | 多併發同時搶同一把鎖，驗證 1 筆成功 + 其餘 429 逾時 |
+| **TC-03 電商 10,000 搶 10 寫 DB 訂單** | [test-redis-flash-sale-10k.ps1](../scripts/test-redis-flash-sale-10k.ps1) | `.\demo-service\scripts\test-redis-flash-sale-10k.ps1` | 對比無鎖超賣髒單 vs 有鎖 10,000 搶 10 嚴格寫入 10 筆 DB 訂單 (`redis_flash_sale_order`) |
+| **TC-04 限流連點 429 + JPA 查表** | [test-redis-rate-limit-burst.ps1](../scripts/test-redis-rate-limit-burst.ps1) | `.\demo-service\scripts\test-redis-rate-limit-burst.ps1 -MaxPermits 2 -WindowSeconds 15 -ClickCount 6` | 自動清表 → 極速連點觸發 429 → 印出 `redis_rate_limit_record` 落庫明細 |
+| **TC-05 冪等防重連點 + 異常重試** | [test-redis-idempotency-burst.ps1](../scripts/test-redis-idempotency-burst.ps1) | `.\demo-service\scripts\test-redis-idempotency-burst.ps1 -ClickCount 5` | 併發連送相同 `requestId`（僅 1 次受理）並驗證失敗釋放後重試成功 |
+| **TC-06 熱點冷啟動單飛防擊穿** | [test-redis-hot-cache-singleflight.ps1](../scripts/test-redis-hot-cache-singleflight.ps1) | `.\demo-service\scripts\test-redis-hot-cache-singleflight.ps1 -Concurrency 50` | RunspacePool + 齊發閘門同時打 50~100 筆冷啟動查詢，驗證僅回源 1 次且 `loadedAt` 全數一致 |
+| **IntelliJ 單步點測** | [redis-sample-api.http](../scripts/redis-sample-api.http) | 於 IntelliJ IDEA 開啟後點擊左側綠色執行鍵 | IDEA 內建 HTTP Client 逐支點擊測試 |
+
+### 快速執行指令集（PowerShell）
+
+> **前提**：確認本地 Redis（`localhost:6379`，密碼 `0935`）與 `demo-service`（`-Dspring.profiles.active=redis`）皆已啟動；若 Windows 提示「無法載入檔案，因為這個系統上已停用指令碼執行」，請改用下方 `powershell -ExecutionPolicy Bypass -File ...` 形式執行。
+
+```powershell
+# 1. 全量端到端驗收（一口氣驗證 TC-01 ~ TC-06 全部 9 支 API）
+powershell -ExecutionPolicy Bypass -File .\demo-service\scripts\test-redis-sample-api.ps1
+
+# 2. TC-02-D 併發搶鎖 429 實測（請求 A 持鎖 2.5s，2 個競爭請求等 1s 觸發 429）
+powershell -ExecutionPolicy Bypass -File .\demo-service\scripts\test-redis-lock-contention.ps1 -HoldMillis 2500 -WaitSeconds 1 -Contenders 2
+
+# 3. TC-03 電商 10,000 搶 10 真實寫 DB 訂單壓測（對比無鎖超賣 vs 有鎖嚴格寫入 10 筆訂單）
+powershell -ExecutionPolicy Bypass -File .\demo-service\scripts\test-redis-flash-sale-10k.ps1
+
+# 3. TC-04 限流連點 429 + 自動查 JPA 紀錄表（15 秒上限 2 次，極速連點 6 次）
+powershell -ExecutionPolicy Bypass -File .\demo-service\scripts\test-redis-rate-limit-burst.ps1 -MaxPermits 2 -WindowSeconds 15 -ClickCount 6
+
+# 4. TC-05 冪等防重送併發連點 + 模擬失敗釋放重試（同 RequestId 同時打 5 次）
+powershell -ExecutionPolicy Bypass -File .\demo-service\scripts\test-redis-idempotency-burst.ps1 -ClickCount 5
+
+# 5. TC-06 熱點商品冷啟動 50 併發單飛防擊穿（可調 -Concurrency 100，驗證僅 1 次回源 loadedFromDb=true）
+powershell -ExecutionPolicy Bypass -File .\demo-service\scripts\test-redis-hot-cache-singleflight.ps1 -Concurrency 50
+```
+
+> 若服務非跑在預設 `http://localhost:8080`，任一腳本皆可附加 `-BaseUrl "http://localhost:9090"` 指定目標位址。
 
 ---
 
@@ -89,47 +116,60 @@
 
 ---
 
-## 三、高併發秒殺扣庫存壓測 + JPA 歷史表 (`redis_flash_sale_record`)
+## 三、高併發電商搶購壓測（10,000 搶 10 真實寫 DB 訂單表：`redis_flash_sale_order`）
 
-### TC-03：無鎖超賣對照組 vs 有鎖零超賣驗證
+### TC-03：無鎖超賣對照組 vs 有鎖 10,000 搶 10 零超賣驗證
+- **專項壓測腳本（推薦一鍵對比無鎖超賣 + 10,000 搶 10 並印出 DB 10 筆得標訂單）**：[test-redis-flash-sale-10k.ps1](../scripts/test-redis-flash-sale-10k.ps1)
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\demo-service\scripts\test-redis-flash-sale-10k.ps1
+  ```
 - **Endpoint**：`POST /api/v1/redis-sample/concurrency/flash-sale`
 
-#### 情境 03-A：無鎖對照組（觀察併發競態超賣）
+#### 情境 03-A：無鎖對照組（觀察 DB 寫入大量超賣髒單）
 - **Request Data**：
   ```json
   {
     "skuId": "SKU-NOLOCK-001",
     "initialStock": 10,
-    "concurrentRequests": 30,
+    "concurrentRequests": 200,
     "useLock": false,
     "fairLock": false
   }
   ```
-- **預期結果**：HTTP `200 OK`、`data.lockMode = "NONE"`，因非原子 Read-Modify-Write 併發競爭，預期出現 `data.oversold = true`、`data.successCount > 10`。
+- **預期結果**：HTTP `200 OK`、`data.lockMode = "NONE"`，因非原子 Read-Modify-Write 併發競爭，`data.oversold = true`、**DB 訂單表 `redis_flash_sale_order` 實際寫入筆數 (`data.persistedOrderCount`) 遠大於 10 筆**（出現超賣髒單）。
 
-#### 情境 03-B：啟用 Redis 分散式鎖（嚴格零超賣）
+#### 情境 03-B：啟用 Redis 分散式鎖 — 10,000 搶 10 嚴格寫入 10 筆訂單（零超賣）
 - **Request Data**：
   ```json
   {
-    "skuId": "SKU-LOCKED-001",
+    "skuId": "SKU-10K-LOCKED",
     "initialStock": 10,
-    "concurrentRequests": 30,
+    "concurrentRequests": 10000,
     "useLock": true,
     "fairLock": false
   }
   ```
-- **預期結果**：
+- **業務預期結果（強制斷言）**：
   - **HTTP Status**：`200 OK`
-  - **強制斷言**：`data.oversold = false`、`data.successCount = 10`、`data.outOfStockCount = 20`、`data.lockTimeoutCount = 0`、`data.finalStock = 0`、`data.lockMode = "WATCHDOG"`。
+  - **寫入 DB 訂單表 (`redis_flash_sale_order`)**：**嚴格等於 `10` 筆**（`data.persistedOrderCount = 10`、`data.successCount = 10`）。
+  - **剩餘庫存與攔截**：`data.finalStock = 0`、`data.outOfStockCount = 9990`（含 L1 售罄快速失敗秒拒）、`data.oversold = false`。
 
-#### 情境 03-C：查詢 JPA 壓測歷史紀錄表
-- **Endpoint**：`GET /api/v1/redis-sample/concurrency/flash-sale/records`
-- **預期結果**：HTTP `200 OK`，`data` 陣列包含剛執行的 `SKU-LOCKED-001`（`oversold=false`）與 `SKU-NOLOCK-001`（`oversold=true`）歷史紀錄，具雪花主鍵 `id` 與 `traceId`。
+#### 情境 03-C：查詢 JPA 訂單明細表與壓測歷史表
+- **查詢 10 筆得標訂單明細**：`GET /api/v1/redis-sample/concurrency/flash-sale/orders?skuId=SKU-10K-LOCKED`
+  - 預期精準回傳 **10 筆**訂單，每筆包含雪花 `orderId`、`buyerId`、`stockAfterDeduct`（`9` 遞減至 `0`）、`traceId`。
+- **查詢壓測歷史摘要**：`GET /api/v1/redis-sample/concurrency/flash-sale/records`
 - **H2 檢核 SQL**：
   ```sql
-  SELECT id, sku_id, use_lock, lock_mode, initial_stock, success_count, final_stock, oversold, elapsed_millis
-  FROM redis_flash_sale_record
-  ORDER BY recorded_at DESC;
+  -- 1. 親眼核對有鎖組 DB 訂單表嚴格只有 10 筆、無鎖組則大於 10 筆
+  SELECT sku_id, lock_mode, COUNT(*) AS db_order_count
+  FROM redis_flash_sale_order
+  GROUP BY sku_id, lock_mode;
+
+  -- 2. 查看 10,000 搶 10 的 10 筆得標買家明細
+  SELECT id AS order_id, sku_id, buyer_id, stock_after_deduct, trace_id, created_order_at
+  FROM redis_flash_sale_order
+  WHERE sku_id = 'SKU-10K-LOCKED'
+  ORDER BY created_order_at ASC;
   ```
 
 ---
@@ -209,9 +249,11 @@
 ## 六、熱點商品單飛防擊穿純 JSON 快取 (`CacheOperator.getOrLoadWithLock`)
 
 ### TC-06：首次單飛回源寫入純 JSON + 二次命中快取
-- **專項輔助腳本（冷啟動 6 併發連點，驗證僅 1 次 `loadedFromDb=true`）**：[test-redis-hot-cache-singleflight.ps1](../scripts/test-redis-hot-cache-singleflight.ps1)
+- **專項輔助腳本（冷啟動 50 併發齊發，可調至 100+，驗證僅 1 次 `loadedFromDb=true`）**：[test-redis-hot-cache-singleflight.ps1](../scripts/test-redis-hot-cache-singleflight.ps1)
   ```powershell
-  .\demo-service\scripts\test-redis-hot-cache-singleflight.ps1 -Concurrency 6
+  powershell -ExecutionPolicy Bypass -File .\demo-service\scripts\test-redis-hot-cache-singleflight.ps1 -Concurrency 50
+  # 如需更高壓測試（例如 100 併發並印出全部明細）：
+  powershell -ExecutionPolicy Bypass -File .\demo-service\scripts\test-redis-hot-cache-singleflight.ps1 -Concurrency 100 -ShowAll
   ```
 - **Endpoint**：`GET /api/v1/redis-sample/cache/hot-item/ITEM-HOT-001`
 - **第 1 次呼叫（Cache Miss）預期結果**：

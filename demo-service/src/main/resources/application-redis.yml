@@ -51,7 +51,7 @@ redis:
   sample:
     default-lock-wait-seconds: 3
     default-flash-sale-stock: 10
-    max-concurrent-requests: 200
+    max-concurrent-requests: 10000
     default-rate-limit-permits: 3
     default-rate-limit-window-seconds: 10
     default-idempotency-ttl-seconds: 60

@@ -29,9 +29,9 @@ public class RedisSampleProperties {
     private int defaultFlashSaleStock = 10;
 
     /**
-     * 高併發模擬單次請求允許的最大併發執行緒數上限（預設: 200，防止本機測試耗盡執行緒資源）
+     * 高併發模擬單次請求允許的最大併發執行緒數上限（預設: 10000，支援 10,000 搶 10 電商秒殺實測）
      */
-    private int maxConcurrentRequests = 200;
+    private int maxConcurrentRequests = 10000;
 
     /**
      * 令牌桶限流預設視窗內最大允許次數（預設: 3）

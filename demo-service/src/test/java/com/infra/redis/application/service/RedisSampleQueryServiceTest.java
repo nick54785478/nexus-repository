@@ -1,8 +1,10 @@
 package com.infra.redis.application.service;
 
+import com.infra.redis.application.contract.FlashSaleOrderGottenResult;
 import com.infra.redis.application.contract.FlashSaleRecordGottenResult;
 import com.infra.redis.application.contract.GetHotItemQuery;
 import com.infra.redis.application.contract.HotItemGottenResult;
+import com.infra.redis.application.contract.ListFlashSaleOrdersQuery;
 import com.infra.redis.application.contract.ListRateLimitRecordsQuery;
 import com.infra.redis.application.contract.RateLimitRecordGottenResult;
 import com.infra.redis.application.contract.RedisSdkStatusGottenResult;
@@ -91,13 +93,18 @@ class RedisSampleQueryServiceTest {
                 1001L, "sample:ratelimit:sms:1", 1, 3L, 10L, true, "ALLOWED", "trace-1", "批次測試放行", Instant.now()
         );
         FlashSaleRecordGottenResult fsRecord = new FlashSaleRecordGottenResult(
-                2001L, "SKU-1", 10, 30, true, "WATCHDOG", 10, 20, 0, 0, false, 120L, "trace-2", "零超賣", Instant.now()
+                2001L, "SKU-1", 10, 30, true, "WATCHDOG", 10, 20, 0, 0, 10L, false, 120L, "trace-2", "零超賣", Instant.now()
+        );
+        FlashSaleOrderGottenResult fsOrder = new FlashSaleOrderGottenResult(
+                3001L, "SKU-1", "BUYER-00001", "WATCHDOG", 9, "trace-2", Instant.now()
         );
         when(recordRepositoryPort.findRecentRateLimitRecords("sample:ratelimit:sms:1")).thenReturn(List.of(rlRecord));
         when(recordRepositoryPort.findRecentFlashSaleRecords()).thenReturn(List.of(fsRecord));
+        when(recordRepositoryPort.findFlashSaleOrders("SKU-1")).thenReturn(List.of(fsOrder));
 
         assertThat(queryService.list(new ListRateLimitRecordsQuery("sms:1"))).containsExactly(rlRecord);
         assertThat(queryService.list()).containsExactly(fsRecord);
+        assertThat(queryService.list(new ListFlashSaleOrdersQuery("SKU-1"))).containsExactly(fsOrder);
     }
 
     /**

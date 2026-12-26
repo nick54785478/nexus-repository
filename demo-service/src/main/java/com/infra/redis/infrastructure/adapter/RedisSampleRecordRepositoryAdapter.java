@@ -1,15 +1,19 @@
 package com.infra.redis.infrastructure.adapter;
 
 import com.blcpgt.sdk.id.application.port.IdGenerator;
+import com.infra.redis.application.contract.FlashSaleOrderGottenResult;
 import com.infra.redis.application.contract.FlashSaleRecordGottenResult;
 import com.infra.redis.application.contract.FlashSaleSimulatedResult;
 import com.infra.redis.application.contract.RateLimitRecordGottenResult;
 import com.infra.redis.application.port.out.RedisSampleRecordRepositoryPort;
+import com.infra.redis.infrastructure.persistence.flashsale.entity.FlashSaleOrderJpaEntity;
 import com.infra.redis.infrastructure.persistence.flashsale.entity.FlashSaleRecordJpaEntity;
+import com.infra.redis.infrastructure.persistence.flashsale.repository.FlashSaleOrderJpaRepository;
 import com.infra.redis.infrastructure.persistence.flashsale.repository.FlashSaleRecordJpaRepository;
 import com.infra.redis.infrastructure.persistence.ratelimit.entity.RateLimitRecordJpaEntity;
 import com.infra.redis.infrastructure.persistence.ratelimit.repository.RateLimitRecordJpaRepository;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.util.List;
@@ -31,6 +35,7 @@ public class RedisSampleRecordRepositoryAdapter implements RedisSampleRecordRepo
 
     private final RateLimitRecordJpaRepository rateLimitRecordJpaRepository;
     private final FlashSaleRecordJpaRepository flashSaleRecordJpaRepository;
+    private final FlashSaleOrderJpaRepository flashSaleOrderJpaRepository;
     private final IdGenerator idGenerator;
 
     /**
@@ -38,14 +43,17 @@ public class RedisSampleRecordRepositoryAdapter implements RedisSampleRecordRepo
      *
      * @param rateLimitRecordJpaRepository 限流紀錄 JPA Repository
      * @param flashSaleRecordJpaRepository 秒殺壓測紀錄 JPA Repository
+     * @param flashSaleOrderJpaRepository  搶購成功訂單 JPA Repository
      * @param idGenerator                  分散式雪花發號器
      */
     public RedisSampleRecordRepositoryAdapter(
             RateLimitRecordJpaRepository rateLimitRecordJpaRepository,
             FlashSaleRecordJpaRepository flashSaleRecordJpaRepository,
+            FlashSaleOrderJpaRepository flashSaleOrderJpaRepository,
             IdGenerator idGenerator) {
         this.rateLimitRecordJpaRepository = rateLimitRecordJpaRepository;
         this.flashSaleRecordJpaRepository = flashSaleRecordJpaRepository;
+        this.flashSaleOrderJpaRepository = flashSaleOrderJpaRepository;
         this.idGenerator = idGenerator;
     }
 
@@ -124,6 +132,7 @@ public class RedisSampleRecordRepositoryAdapter implements RedisSampleRecordRepo
                 result.outOfStockCount(),
                 result.lockTimeoutCount(),
                 result.finalStock(),
+                result.persistedOrderCount(),
                 result.oversold(),
                 result.elapsedMillis(),
                 traceId,
@@ -144,6 +153,70 @@ public class RedisSampleRecordRepositoryAdapter implements RedisSampleRecordRepo
                 .stream()
                 .map(this::toFlashSaleResult)
                 .toList();
+    }
+
+    /**
+     * 清除指定商品既有搶購訂單（於獨立事務中執行刪除）
+     *
+     * @param skuId 商品編號
+     */
+    @Override
+    @Transactional
+    public void clearFlashSaleOrdersBySku(String skuId) {
+        flashSaleOrderJpaRepository.deleteBySkuId(skuId);
+    }
+
+    /**
+     * 將單筆搶購成功訂單寫入 JPA 表 ({@code redis_flash_sale_order})
+     *
+     * @param skuId            商品編號
+     * @param buyerId          買家識別碼
+     * @param lockMode         鎖模式
+     * @param stockAfterDeduct 扣減後剩餘庫存
+     * @param traceId          全鏈路追蹤碼
+     */
+    @Override
+    public void saveFlashSaleOrder(
+            String skuId,
+            String buyerId,
+            String lockMode,
+            int stockAfterDeduct,
+            String traceId) {
+        FlashSaleOrderJpaEntity entity = new FlashSaleOrderJpaEntity(
+                idGenerator.nextId(),
+                skuId,
+                buyerId,
+                lockMode,
+                stockAfterDeduct,
+                traceId,
+                Instant.now()
+        );
+        flashSaleOrderJpaRepository.save(entity);
+    }
+
+    /**
+     * 統計指定商品於資料庫實際落庫之訂單總筆數
+     *
+     * @param skuId 商品編號
+     * @return 訂單總筆數
+     */
+    @Override
+    public long countFlashSaleOrdersBySku(String skuId) {
+        return flashSaleOrderJpaRepository.countBySkuId(skuId);
+    }
+
+    /**
+     * 查詢搶購成功訂單明細（依商品編號升序或全表降序）
+     *
+     * @param skuId 商品編號（可選）
+     * @return 搶購訂單 DTO 清單
+     */
+    @Override
+    public List<FlashSaleOrderGottenResult> findFlashSaleOrders(String skuId) {
+        List<FlashSaleOrderJpaEntity> entities = (skuId != null && !skuId.isBlank())
+                ? flashSaleOrderJpaRepository.findTop100BySkuIdOrderByCreatedOrderAtAsc(skuId.trim())
+                : flashSaleOrderJpaRepository.findTop100ByOrderByCreatedOrderAtDesc();
+        return entities.stream().map(this::toFlashSaleOrderResult).toList();
     }
 
     /**
@@ -185,11 +258,30 @@ public class RedisSampleRecordRepositoryAdapter implements RedisSampleRecordRepo
                 entity.getOutOfStockCount(),
                 entity.getLockTimeoutCount(),
                 entity.getFinalStock(),
+                entity.getPersistedOrderCount() != null ? entity.getPersistedOrderCount() : 0L,
                 Boolean.TRUE.equals(entity.getOversold()),
                 entity.getElapsedMillis(),
                 entity.getTraceId(),
                 entity.getSummary(),
                 entity.getRecordedAt()
+        );
+    }
+
+    /**
+     * 將搶購訂單 JPA 實體轉換為應用層 DTO
+     *
+     * @param entity 搶購訂單 JPA 實體
+     * @return 搶購訂單 DTO
+     */
+    private FlashSaleOrderGottenResult toFlashSaleOrderResult(FlashSaleOrderJpaEntity entity) {
+        return new FlashSaleOrderGottenResult(
+                entity.getId(),
+                entity.getSkuId(),
+                entity.getBuyerId(),
+                entity.getLockMode(),
+                entity.getStockAfterDeduct(),
+                entity.getTraceId(),
+                entity.getCreatedOrderAt()
         );
     }
 }

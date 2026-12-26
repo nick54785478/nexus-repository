@@ -11,8 +11,9 @@ package com.infra.redis.application.contract;
  * @param successCount       成功扣減庫存筆數
  * @param outOfStockCount    因庫存不足遭拒筆數
  * @param lockTimeoutCount   因搶鎖逾時遭拒筆數
- * @param finalStock         壓測結束後 Redis 剩餘庫存
- * @param oversold           是否發生超賣（成功數大於初始庫存或剩餘庫存為負）
+ * @param finalStock          壓測結束後 Redis 剩餘庫存
+ * @param persistedOrderCount 實際寫入 JPA 訂單表 ({@code redis_flash_sale_order}) 之訂單總筆數
+ * @param oversold            是否發生超賣（成功數或 DB 訂單數大於初始庫存，或剩餘庫存為負）
  * @param elapsedMillis      整場高併發壓測總耗時（毫秒）
  * @param summary            壓測結論摘要
  * @author Infra Architecture Team
@@ -28,6 +29,7 @@ public record FlashSaleSimulatedResult(
         int outOfStockCount,
         int lockTimeoutCount,
         int finalStock,
+        long persistedOrderCount,
         boolean oversold,
         long elapsedMillis,
         String summary

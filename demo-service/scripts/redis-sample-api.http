@@ -63,20 +63,23 @@ X-Trace-Id: trace-flash-sale-nolock
   "fairLock": false
 }
 
-### 3-2. 高併發秒殺壓測 — 啟用分散式鎖 (useLock = true，嚴格零超賣)
+### 3-2. 高併發秒殺壓測 — 10,000 搶 10 啟用分散式鎖 (useLock = true，嚴格寫入 10 筆 DB 訂單)
 POST {{baseUrl}}/concurrency/flash-sale
 Content-Type: application/json
-X-Trace-Id: trace-flash-sale-locked
+X-Trace-Id: trace-flash-sale-10k
 
 {
-  "skuId": "SKU-LOCKED-001",
+  "skuId": "SKU-10K-LOCKED",
   "initialStock": 10,
-  "concurrentRequests": 30,
+  "concurrentRequests": 10000,
   "useLock": true,
   "fairLock": false
 }
 
-### 3-3. 查詢 JPA 高併發秒殺壓測歷史紀錄表 (redis_flash_sale_record)
+### 3-3. 查詢 JPA 搶購成功訂單明細表 (redis_flash_sale_order)
+GET {{baseUrl}}/concurrency/flash-sale/orders?skuId=SKU-10K-LOCKED
+
+### 3-4. 查詢 JPA 高併發秒殺壓測歷史紀錄表 (redis_flash_sale_record)
 GET {{baseUrl}}/concurrency/flash-sale/records
 
 ### 4-1. 清空 JPA 限流測試紀錄表 (開始新一輪測試前)

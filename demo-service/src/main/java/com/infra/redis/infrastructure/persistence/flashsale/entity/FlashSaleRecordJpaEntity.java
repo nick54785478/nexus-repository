@@ -58,6 +58,9 @@ public class FlashSaleRecordJpaEntity extends BaseEntity {
     @Column(name = "final_stock", nullable = false)
     private Integer finalStock;
 
+    @Column(name = "persisted_order_count", nullable = false)
+    private Long persistedOrderCount;
+
     @Column(name = "oversold", nullable = false)
     private Boolean oversold;
 
@@ -85,8 +88,9 @@ public class FlashSaleRecordJpaEntity extends BaseEntity {
      * @param successCount       成功扣減筆數
      * @param outOfStockCount    庫存不足筆數
      * @param lockTimeoutCount   搶鎖逾時筆數
-     * @param finalStock         壓測結束剩餘庫存
-     * @param oversold           是否超賣
+     * @param finalStock          壓測結束剩餘庫存
+     * @param persistedOrderCount 資料庫實際寫入訂單筆數 ({@code redis_flash_sale_order})
+     * @param oversold            是否超賣
      * @param elapsedMillis      總耗時（毫秒）
      * @param traceId            全鏈路追蹤碼
      * @param summary            結論摘要
@@ -103,6 +107,7 @@ public class FlashSaleRecordJpaEntity extends BaseEntity {
             Integer outOfStockCount,
             Integer lockTimeoutCount,
             Integer finalStock,
+            Long persistedOrderCount,
             Boolean oversold,
             Long elapsedMillis,
             String traceId,
@@ -119,6 +124,7 @@ public class FlashSaleRecordJpaEntity extends BaseEntity {
         this.outOfStockCount = outOfStockCount;
         this.lockTimeoutCount = lockTimeoutCount;
         this.finalStock = finalStock;
+        this.persistedOrderCount = persistedOrderCount != null ? persistedOrderCount : 0L;
         this.oversold = oversold;
         this.elapsedMillis = elapsedMillis;
         this.traceId = traceId;

@@ -1,13 +1,16 @@
 package com.infra.redis.application.service;
 
+import com.infra.redis.application.contract.FlashSaleOrderGottenResult;
 import com.infra.redis.application.contract.FlashSaleRecordGottenResult;
 import com.infra.redis.application.contract.GetHotItemQuery;
 import com.infra.redis.application.contract.HotItemGottenResult;
+import com.infra.redis.application.contract.ListFlashSaleOrdersQuery;
 import com.infra.redis.application.contract.ListRateLimitRecordsQuery;
 import com.infra.redis.application.contract.RateLimitRecordGottenResult;
 import com.infra.redis.application.contract.RedisSdkStatusGottenResult;
 import com.infra.redis.application.port.in.GetHotItemUseCase;
 import com.infra.redis.application.port.in.GetRedisSdkStatusUseCase;
+import com.infra.redis.application.port.in.ListFlashSaleOrdersUseCase;
 import com.infra.redis.application.port.in.ListFlashSaleRecordsUseCase;
 import com.infra.redis.application.port.in.ListRateLimitRecordsUseCase;
 import com.infra.redis.application.port.out.RedisSampleGatewayPort;
@@ -43,6 +46,7 @@ public class RedisSampleQueryService implements
         GetHotItemUseCase,
         ListRateLimitRecordsUseCase,
         ListFlashSaleRecordsUseCase,
+        ListFlashSaleOrdersUseCase,
         GetRedisSdkStatusUseCase {
 
     private final RedisSampleGatewayPort gatewayPort;
@@ -132,6 +136,18 @@ public class RedisSampleQueryService implements
     @Transactional(readOnly = true)
     public List<FlashSaleRecordGottenResult> list() {
         return recordRepositoryPort.findRecentFlashSaleRecords();
+    }
+
+    /**
+     * 查詢寫入 JPA 表 ({@code redis_flash_sale_order}) 之搶購成功訂單明細（唯讀事務）
+     *
+     * @param query 查詢條件（可選依 {@code skuId} 篩選）
+     * @return 搶購成功訂單 DTO 清單
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public List<FlashSaleOrderGottenResult> list(ListFlashSaleOrdersQuery query) {
+        return recordRepositoryPort.findFlashSaleOrders(query != null ? query.skuId() : null);
     }
 
     /**

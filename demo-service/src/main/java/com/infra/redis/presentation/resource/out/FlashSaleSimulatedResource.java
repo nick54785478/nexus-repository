@@ -11,8 +11,9 @@ package com.infra.redis.presentation.resource.out;
  * @param successCount       成功扣減筆數
  * @param outOfStockCount    庫存不足遭拒筆數
  * @param lockTimeoutCount   搶鎖逾時遭拒筆數
- * @param finalStock         壓測結束後剩餘庫存
- * @param oversold           是否發生超賣
+ * @param finalStock          壓測結束後剩餘庫存
+ * @param persistedOrderCount 實際寫入 JPA 訂單表 ({@code redis_flash_sale_order}) 之訂單筆數
+ * @param oversold            是否發生超賣
  * @param elapsedMillis      整場壓測總耗時（毫秒）
  * @param summary            壓測結論摘要
  * @author Infra Architecture Team
@@ -28,6 +29,7 @@ public record FlashSaleSimulatedResource(
         int outOfStockCount,
         int lockTimeoutCount,
         int finalStock,
+        long persistedOrderCount,
         boolean oversold,
         long elapsedMillis,
         String summary

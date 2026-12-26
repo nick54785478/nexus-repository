@@ -14,8 +14,9 @@ import java.time.Instant;
  * @param successCount       成功扣減筆數
  * @param outOfStockCount    庫存不足筆數
  * @param lockTimeoutCount   搶鎖逾時筆數
- * @param finalStock         壓測結束剩餘庫存
- * @param oversold           是否超賣
+ * @param finalStock          壓測結束剩餘庫存
+ * @param persistedOrderCount 資料庫實際寫入訂單筆數 ({@code redis_flash_sale_order})
+ * @param oversold            是否超賣
  * @param elapsedMillis      總耗時（毫秒）
  * @param traceId            全鏈路追蹤碼
  * @param summary            結論摘要
@@ -34,6 +35,7 @@ public record FlashSaleRecordRetrievedResource(
         int outOfStockCount,
         int lockTimeoutCount,
         int finalStock,
+        long persistedOrderCount,
         boolean oversold,
         long elapsedMillis,
         String traceId,

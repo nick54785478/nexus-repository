@@ -31,7 +31,7 @@ spring:
 
   # 一次僅啟用單一子模組設定檔（可切換：demo / rabbitmq / redis）
   profiles:
-    active: rabbitmq
+    active: redis
 
   # 共用 JSON 反序列化容錯設定
   jackson:

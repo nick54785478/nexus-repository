@@ -109,17 +109,18 @@ class RedisSampleCommandServiceTest {
     }
 
     /**
-     * Feature: SimulateFlashSaleUseCase 高併發秒殺零超賣驗證與結果落庫
-     * Scenario: 初始庫存 5 件、20 個虛擬執行緒同時搶購且啟用分散式鎖時應嚴格零超賣並寫入 JPA 測試表
-     * Given gatewayPort 以真實互斥鎖模擬分散式鎖保護並維護庫存狀態
-     * When 呼叫 simulate(initialStock=5, concurrentRequests=20, useLock=true)
-     * Then 成功搶購數必為 5、庫存不足數必為 15、剩餘庫存為 0、oversold=false 且呼叫 saveFlashSaleRecord()
+     * Feature: SimulateFlashSaleUseCase 高併發搶購零超賣驗證與真實寫入 DB 訂單表
+     * Scenario: 初始庫存 10 件、500 個虛擬執行緒同時搶購且啟用分散式鎖時應嚴格寫入 10 筆訂單且零超賣
+     * Given gatewayPort 以真實互斥鎖模擬分散式鎖保護並維護庫存狀態，recordRepositoryPort 累計真實寫入訂單數
+     * When 呼叫 simulate(initialStock=10, concurrentRequests=500, useLock=true)
+     * Then 成功搶購數必為 10、DB 訂單表實際寫入必為 10 筆、售罄攔截數必為 490、剩餘庫存為 0 且 oversold=false
      */
     @Test
-    @DisplayName("Feature: SimulateFlashSaleUseCase - Scenario: 啟用分散式鎖 20 併發搶 5 庫存嚴格零超賣並落庫")
+    @DisplayName("Feature: SimulateFlashSaleUseCase - Scenario: 500 併發搶 10 件啟用鎖嚴格寫入 10 筆 DB 訂單零超賣")
     @SuppressWarnings("unchecked")
     void shouldPreventOversellingInHighConcurrencyFlashSaleWithLock() {
         AtomicInteger stockStore = new AtomicInteger(0);
+        AtomicInteger dbOrderCounter = new AtomicInteger(0);
         ReentrantLock localMutex = new ReentrantLock();
 
         doAnswer(inv -> {
@@ -127,6 +128,11 @@ class RedisSampleCommandServiceTest {
             return null;
         }).when(gatewayPort).saveStock(anyString(), anyInt(), any(Duration.class));
         when(gatewayPort.getStock(anyString())).thenAnswer(inv -> Optional.of(stockStore.get()));
+        doAnswer(inv -> {
+            dbOrderCounter.incrementAndGet();
+            return null;
+        }).when(recordRepositoryPort).saveFlashSaleOrder(eq("SKU-1"), anyString(), eq("WATCHDOG"), anyInt(), any());
+        when(recordRepositoryPort.countFlashSaleOrdersBySku("SKU-1")).thenAnswer(inv -> (long) dbOrderCounter.get());
         when(gatewayPort.executeWithWatchdogLock(eq("sample:flash-sale:lock:SKU-1"), any(Duration.class), any(Supplier.class)))
                 .thenAnswer(inv -> {
                     localMutex.lock();
@@ -138,14 +144,16 @@ class RedisSampleCommandServiceTest {
                 });
 
         FlashSaleSimulatedResult result = commandService.simulate(
-                new SimulateFlashSaleCommand("SKU-1", 5, 20, true, false));
+                new SimulateFlashSaleCommand("SKU-1", 10, 500, true, false));
 
         assertThat(result.oversold()).isFalse();
-        assertThat(result.successCount()).isEqualTo(5);
-        assertThat(result.outOfStockCount()).isEqualTo(15);
+        assertThat(result.successCount()).isEqualTo(10);
+        assertThat(result.persistedOrderCount()).isEqualTo(10L);
+        assertThat(result.outOfStockCount()).isEqualTo(490);
         assertThat(result.lockTimeoutCount()).isZero();
         assertThat(result.finalStock()).isZero();
         assertThat(result.lockMode()).isEqualTo("WATCHDOG");
+        verify(recordRepositoryPort).clearFlashSaleOrdersBySku("SKU-1");
         verify(recordRepositoryPort).saveFlashSaleRecord(eq(result), any());
     }
 

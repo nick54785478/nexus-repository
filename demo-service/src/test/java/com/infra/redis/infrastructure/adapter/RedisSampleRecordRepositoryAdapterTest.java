@@ -1,10 +1,13 @@
 package com.infra.redis.infrastructure.adapter;
 
 import com.blcpgt.sdk.id.application.port.IdGenerator;
+import com.infra.redis.application.contract.FlashSaleOrderGottenResult;
 import com.infra.redis.application.contract.FlashSaleRecordGottenResult;
 import com.infra.redis.application.contract.FlashSaleSimulatedResult;
 import com.infra.redis.application.contract.RateLimitRecordGottenResult;
+import com.infra.redis.infrastructure.persistence.flashsale.entity.FlashSaleOrderJpaEntity;
 import com.infra.redis.infrastructure.persistence.flashsale.entity.FlashSaleRecordJpaEntity;
+import com.infra.redis.infrastructure.persistence.flashsale.repository.FlashSaleOrderJpaRepository;
 import com.infra.redis.infrastructure.persistence.flashsale.repository.FlashSaleRecordJpaRepository;
 import com.infra.redis.infrastructure.persistence.ratelimit.entity.RateLimitRecordJpaEntity;
 import com.infra.redis.infrastructure.persistence.ratelimit.repository.RateLimitRecordJpaRepository;
@@ -40,6 +43,9 @@ class RedisSampleRecordRepositoryAdapterTest {
     private FlashSaleRecordJpaRepository flashSaleRecordJpaRepository;
 
     @Mock
+    private FlashSaleOrderJpaRepository flashSaleOrderJpaRepository;
+
+    @Mock
     private IdGenerator idGenerator;
 
     private RedisSampleRecordRepositoryAdapter adapter;
@@ -49,6 +55,7 @@ class RedisSampleRecordRepositoryAdapterTest {
         adapter = new RedisSampleRecordRepositoryAdapter(
                 rateLimitRecordJpaRepository,
                 flashSaleRecordJpaRepository,
+                flashSaleOrderJpaRepository,
                 idGenerator
         );
     }
@@ -95,9 +102,9 @@ class RedisSampleRecordRepositoryAdapterTest {
     @Test
     @DisplayName("Feature: 秒殺紀錄 JPA 持久化 - Scenario: 正確寫入與查詢高併發壓測歷史")
     void shouldSaveAndQueryFlashSaleRecords() {
-        when(idGenerator.nextId()).thenReturn(9002L);
+        when(idGenerator.nextId()).thenReturn(9002L, 9003L);
         FlashSaleSimulatedResult sim = new FlashSaleSimulatedResult(
-                "SKU-1", 10, 30, true, "WATCHDOG", 10, 20, 0, 0, false, 180L, "零超賣"
+                "SKU-1", 10, 30, true, "WATCHDOG", 10, 20, 0, 0, 10L, false, 180L, "零超賣"
         );
 
         adapter.saveFlashSaleRecord(sim, "trace-fs-1");
@@ -108,15 +115,35 @@ class RedisSampleRecordRepositoryAdapterTest {
         assertThat(entity.getId()).isEqualTo(9002L);
         assertThat(entity.getOversold()).isFalse();
         assertThat(entity.getSuccessCount()).isEqualTo(10);
+        assertThat(entity.getPersistedOrderCount()).isEqualTo(10L);
 
         FlashSaleRecordJpaEntity persisted = new FlashSaleRecordJpaEntity(
-                9002L, "SKU-1", 10, 30, true, "WATCHDOG", 10, 20, 0, 0, false, 180L, "trace-fs-1", "零超賣", Instant.now()
+                9002L, "SKU-1", 10, 30, true, "WATCHDOG", 10, 20, 0, 0, 10L, false, 180L, "trace-fs-1", "零超賣", Instant.now()
         );
         when(flashSaleRecordJpaRepository.findTop20ByOrderByRecordedAtDesc()).thenReturn(List.of(persisted));
 
         List<FlashSaleRecordGottenResult> history = adapter.findRecentFlashSaleRecords();
         assertThat(history).hasSize(1);
         assertThat(history.getFirst().skuId()).isEqualTo("SKU-1");
+        assertThat(history.getFirst().persistedOrderCount()).isEqualTo(10L);
         assertThat(history.getFirst().oversold()).isFalse();
+
+        // 驗證搶購訂單明細表 (redis_flash_sale_order) 寫入、統計、查詢與清除
+        adapter.saveFlashSaleOrder("SKU-1", "BUYER-00001", "WATCHDOG", 9, "trace-fs-1");
+        ArgumentCaptor<FlashSaleOrderJpaEntity> orderCaptor = ArgumentCaptor.forClass(FlashSaleOrderJpaEntity.class);
+        verify(flashSaleOrderJpaRepository).save(orderCaptor.capture());
+        assertThat(orderCaptor.getValue().getId()).isEqualTo(9003L);
+        assertThat(orderCaptor.getValue().getBuyerId()).isEqualTo("BUYER-00001");
+
+        when(flashSaleOrderJpaRepository.countBySkuId("SKU-1")).thenReturn(10L);
+        when(flashSaleOrderJpaRepository.findTop100BySkuIdOrderByCreatedOrderAtAsc("SKU-1"))
+                .thenReturn(List.of(orderCaptor.getValue()));
+        assertThat(adapter.countFlashSaleOrdersBySku("SKU-1")).isEqualTo(10L);
+        List<FlashSaleOrderGottenResult> orders = adapter.findFlashSaleOrders("SKU-1");
+        assertThat(orders).hasSize(1);
+        assertThat(orders.getFirst().buyerId()).isEqualTo("BUYER-00001");
+
+        adapter.clearFlashSaleOrdersBySku("SKU-1");
+        verify(flashSaleOrderJpaRepository).deleteBySkuId("SKU-1");
     }
 }

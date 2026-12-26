@@ -3,11 +3,13 @@ package com.infra.redis.presentation.assembler;
 import com.infra.redis.application.contract.CheckRateLimitCommand;
 import com.infra.redis.application.contract.DistributedLockExecutedResult;
 import com.infra.redis.application.contract.ExecuteDistributedLockCommand;
+import com.infra.redis.application.contract.FlashSaleOrderGottenResult;
 import com.infra.redis.application.contract.FlashSaleRecordGottenResult;
 import com.infra.redis.application.contract.FlashSaleSimulatedResult;
 import com.infra.redis.application.contract.GetHotItemQuery;
 import com.infra.redis.application.contract.HotItemGottenResult;
 import com.infra.redis.application.contract.IdempotentOrderSubmittedResult;
+import com.infra.redis.application.contract.ListFlashSaleOrdersQuery;
 import com.infra.redis.application.contract.ListRateLimitRecordsQuery;
 import com.infra.redis.application.contract.RateLimitCheckedResult;
 import com.infra.redis.application.contract.RateLimitRecordGottenResult;
@@ -19,6 +21,7 @@ import com.infra.redis.presentation.resource.in.ExecuteDistributedLockResource;
 import com.infra.redis.presentation.resource.in.SimulateFlashSaleResource;
 import com.infra.redis.presentation.resource.in.SubmitIdempotentOrderResource;
 import com.infra.redis.presentation.resource.out.DistributedLockExecutedResource;
+import com.infra.redis.presentation.resource.out.FlashSaleOrderRetrievedResource;
 import com.infra.redis.presentation.resource.out.FlashSaleRecordRetrievedResource;
 import com.infra.redis.presentation.resource.out.FlashSaleSimulatedResource;
 import com.infra.redis.presentation.resource.out.HotItemRetrievedResource;
@@ -126,6 +129,16 @@ public class RedisSampleResourceAssembler {
     }
 
     /**
+     * 將搶購訂單查詢條件封裝為查詢物件 ({@link ListFlashSaleOrdersQuery})
+     *
+     * @param skuId 可選之商品編號
+     * @return 搶購訂單查詢物件
+     */
+    public ListFlashSaleOrdersQuery toListFlashSaleOrdersQuery(String skuId) {
+        return new ListFlashSaleOrdersQuery(skuId);
+    }
+
+    /**
      * 將分散式鎖執行結果轉換為對外回應載體
      *
      * @param result 應用層結果 DTO
@@ -159,6 +172,7 @@ public class RedisSampleResourceAssembler {
                 result.outOfStockCount(),
                 result.lockTimeoutCount(),
                 result.finalStock(),
+                result.persistedOrderCount(),
                 result.oversold(),
                 result.elapsedMillis(),
                 result.summary()
@@ -258,11 +272,32 @@ public class RedisSampleResourceAssembler {
                         r.outOfStockCount(),
                         r.lockTimeoutCount(),
                         r.finalStock(),
+                        r.persistedOrderCount(),
                         r.oversold(),
                         r.elapsedMillis(),
                         r.traceId(),
                         r.summary(),
                         r.recordedAt()
+                ))
+                .toList();
+    }
+
+    /**
+     * 將搶購成功訂單 DTO 清單轉換為對外回應載體清單
+     *
+     * @param results 搶購訂單 DTO 清單
+     * @return 回應載體清單
+     */
+    public List<FlashSaleOrderRetrievedResource> toFlashSaleOrderResources(List<FlashSaleOrderGottenResult> results) {
+        return results.stream()
+                .map(o -> new FlashSaleOrderRetrievedResource(
+                        o.orderId(),
+                        o.skuId(),
+                        o.buyerId(),
+                        o.lockMode(),
+                        o.stockAfterDeduct(),
+                        o.traceId(),
+                        o.createdOrderAt()
                 ))
                 .toList();
     }

@@ -21,7 +21,7 @@ public record SimulateFlashSaleResource(
         @Schema(description = "初始庫存數量", example = "10")
         Integer initialStock,
 
-        @Schema(description = "同時發起之併發請求數（上限 200）", example = "30")
+        @Schema(description = "同時發起之併發請求數（支援最高 10000 搶 10 電商秒殺壓測）", example = "10000")
         Integer concurrentRequests,
 
         @Schema(description = "是否啟用 Redis 分散式鎖（true=零超賣；false=展示無鎖超賣現象）", example = "true")

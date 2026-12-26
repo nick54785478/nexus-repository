@@ -1,5 +1,6 @@
 package com.infra.redis.application.port.out;
 
+import com.infra.redis.application.contract.FlashSaleOrderGottenResult;
 import com.infra.redis.application.contract.FlashSaleRecordGottenResult;
 import com.infra.redis.application.contract.FlashSaleSimulatedResult;
 import com.infra.redis.application.contract.RateLimitRecordGottenResult;
@@ -67,4 +68,38 @@ public interface RedisSampleRecordRepositoryPort {
      * @return 秒殺壓測紀錄 DTO 清單
      */
     List<FlashSaleRecordGottenResult> findRecentFlashSaleRecords();
+
+    /**
+     * 清除指定商品既有搶購訂單（供重跑相同 {@code skuId} 壓測前歸零）
+     *
+     * @param skuId 商品編號
+     */
+    void clearFlashSaleOrdersBySku(String skuId);
+
+    /**
+     * 將單筆搶購成功訂單真實寫入資料庫 ({@code redis_flash_sale_order})
+     *
+     * @param skuId            商品編號
+     * @param buyerId          買家識別碼
+     * @param lockMode         鎖模式
+     * @param stockAfterDeduct 扣減後剩餘庫存
+     * @param traceId          全鏈路追蹤碼
+     */
+    void saveFlashSaleOrder(String skuId, String buyerId, String lockMode, int stockAfterDeduct, String traceId);
+
+    /**
+     * 統計指定商品於資料庫實際寫入之搶購訂單筆數
+     *
+     * @param skuId 商品編號
+     * @return DB 實際訂單筆數
+     */
+    long countFlashSaleOrdersBySku(String skuId);
+
+    /**
+     * 查詢搶購成功訂單明細（可選依 {@code skuId} 篩選）
+     *
+     * @param skuId 商品編號（為 {@code null} 或空白時查詢最新 100 筆）
+     * @return 搶購訂單 DTO 清單
+     */
+    List<FlashSaleOrderGottenResult> findFlashSaleOrders(String skuId);
 }

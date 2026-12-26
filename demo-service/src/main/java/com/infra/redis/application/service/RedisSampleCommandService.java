@@ -33,6 +33,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -72,6 +74,11 @@ public class RedisSampleCommandService implements
      * 模擬讀取後寫回前的極短業務耗時（毫秒），放大併發競爭視窗以利對比有鎖／無鎖差異
      */
     private static final long SIMULATED_DEDUCT_IO_MILLIS = 8L;
+
+    /**
+     * 單機模擬 10,000 併發時允許同時進入 Redis / DB 搶鎖之活動連線上限，防止壓垮本地連線池
+     */
+    private static final int MAX_ACTIVE_ADMISSION_PERMITS = 64;
 
     private final RedisSampleGatewayPort gatewayPort;
     private final RedisSampleRecordRepositoryPort recordRepositoryPort;
@@ -174,11 +181,17 @@ public class RedisSampleCommandService implements
         String stockKey = RedisSampleConfig.FLASH_SALE_STOCK_PREFIX + skuId;
         String lockKey = RedisSampleConfig.FLASH_SALE_LOCK_PREFIX + skuId;
         String lockMode = !command.useLock() ? "NONE" : (command.fairLock() ? "FAIR_WATCHDOG" : "WATCHDOG");
+        String traceId = MDC.get(TraceConstants.MDC_TRACE_ID_KEY);
 
+        // 1. 重置該商品於 JPA 訂單表之舊測試資料並初始化 Redis 庫存
+        recordRepositoryPort.clearFlashSaleOrdersBySku(skuId);
         gatewayPort.saveStock(stockKey, initialStock, FLASH_SALE_STOCK_TTL);
 
+        // 2. 雙 CountDownLatch 齊發 + L1 售罄快速失敗旗標 + 連線池保護閘門，穩定支撐 10,000 搶 10
         CountDownLatch readyLatch = new CountDownLatch(concurrentRequests);
         CountDownLatch startGate = new CountDownLatch(1);
+        AtomicBoolean soldOutFlag = new AtomicBoolean(false);
+        Semaphore admissionGate = new Semaphore(MAX_ACTIVE_ADMISSION_PERMITS);
         AtomicInteger successCount = new AtomicInteger(0);
         AtomicInteger outOfStockCount = new AtomicInteger(0);
         AtomicInteger lockTimeoutCount = new AtomicInteger(0);
@@ -187,7 +200,8 @@ public class RedisSampleCommandService implements
         Duration lockWait = Duration.ofSeconds(Math.max(sampleProperties.getDefaultLockWaitSeconds(), 5L));
 
         long startNanos = System.nanoTime();
-        for (int i = 0; i < concurrentRequests; i++) {
+        for (int i = 1; i <= concurrentRequests; i++) {
+            String buyerId = String.format("BUYER-%05d", i);
             futures.add(concurrencyExecutor.submit(() -> {
                 readyLatch.countDown();
                 try {
@@ -199,9 +213,15 @@ public class RedisSampleCommandService implements
                 executeSingleFlashSaleAttempt(
                         command.useLock(),
                         command.fairLock(),
+                        skuId,
+                        buyerId,
+                        lockMode,
+                        traceId,
                         lockKey,
                         stockKey,
                         lockWait,
+                        soldOutFlag,
+                        admissionGate,
                         successCount,
                         outOfStockCount,
                         lockTimeoutCount
@@ -215,16 +235,20 @@ public class RedisSampleCommandService implements
 
         long elapsedMillis = Duration.ofNanos(System.nanoTime() - startNanos).toMillis();
         int finalStock = gatewayPort.getStock(stockKey).orElse(0);
-        boolean oversold = successCount.get() > initialStock || finalStock < 0;
+        long persistedOrderCount = recordRepositoryPort.countFlashSaleOrdersBySku(skuId);
+        boolean oversold = successCount.get() > initialStock
+                || persistedOrderCount > initialStock
+                || finalStock < 0;
 
         String summary = oversold
-                ? String.format("⚠️ 偵測到併發超賣！初始庫存 %d，成功扣減 %d 筆（建議開啟 useLock=true 啟用 Redis 分散式鎖）",
-                        initialStock, successCount.get())
-                : String.format("✅ 零超賣驗證通過！模式=[%s]，初始庫存=%d，成功搶購=%d，庫存不足=%d，搶鎖逾時=%d，剩餘庫存=%d",
-                        lockMode, initialStock, successCount.get(), outOfStockCount.get(), lockTimeoutCount.get(), finalStock);
+                ? String.format("⚠️ 偵測到併發超賣！初始庫存 %d，成功扣減 %d 筆，DB 訂單表實際寫入 %d 筆超賣髒單（建議開啟 useLock=true）",
+                        initialStock, successCount.get(), persistedOrderCount)
+                : String.format("✅ 零超賣驗證通過！模式=[%s]，%d 人搶 %d 件：成功=%d、DB 訂單表實際寫入=%d 筆、售罄攔截=%d、搶鎖逾時=%d、剩餘庫存=%d",
+                        lockMode, concurrentRequests, initialStock, successCount.get(), persistedOrderCount,
+                        outOfStockCount.get(), lockTimeoutCount.get(), finalStock);
 
-        log.info("[RedisSample-Cmd] 高併發秒殺壓測完成: Sku=[{}], Mode=[{}], Concurrency=[{}], Success=[{}], FinalStock=[{}], Oversold=[{}], Elapsed=[{}ms]",
-                skuId, lockMode, concurrentRequests, successCount.get(), finalStock, oversold, elapsedMillis);
+        log.info("[RedisSample-Cmd] 高併發秒殺壓測完成: Sku=[{}], Mode=[{}], Concurrency=[{}], Success=[{}], PersistedOrders=[{}], FinalStock=[{}], Oversold=[{}], Elapsed=[{}ms]",
+                skuId, lockMode, concurrentRequests, successCount.get(), persistedOrderCount, finalStock, oversold, elapsedMillis);
 
         FlashSaleSimulatedResult result = new FlashSaleSimulatedResult(
                 skuId,
@@ -236,12 +260,13 @@ public class RedisSampleCommandService implements
                 outOfStockCount.get(),
                 lockTimeoutCount.get(),
                 finalStock,
+                persistedOrderCount,
                 oversold,
                 elapsedMillis,
                 summary
         );
 
-        recordRepositoryPort.saveFlashSaleRecord(result, MDC.get(TraceConstants.MDC_TRACE_ID_KEY));
+        recordRepositoryPort.saveFlashSaleRecord(result, traceId);
         return result;
     }
 
@@ -384,13 +409,19 @@ public class RedisSampleCommandService implements
     }
 
     /**
-     * 執行單筆高併發秒殺扣庫存嘗試（區分有鎖與無鎖路徑以進行對比驗證）
+     * 執行單筆高併發秒殺扣庫存與真實寫單嘗試（有鎖模式內建 L1 售罄快速失敗 + 分散式鎖 Double-Check）
      *
      * @param useLock          是否啟用分散式鎖
      * @param fairLock         是否啟用公平鎖
+     * @param skuId            商品編號
+     * @param buyerId          買家識別碼
+     * @param lockMode         鎖模式標籤
+     * @param traceId          全鏈路追蹤碼
      * @param lockKey          商品鎖鍵
      * @param stockKey         商品庫存鍵
      * @param lockWait         最長搶鎖等待時間
+     * @param soldOutFlag      L1 本地售罄快速失敗旗標（僅有鎖模式使用）
+     * @param admissionGate    活動連線保護閘門（防止萬級併發壓垮本地 Redis 連線池）
      * @param successCount     成功計數器
      * @param outOfStockCount  庫存不足計數器
      * @param lockTimeoutCount 搶鎖逾時計數器
@@ -398,50 +429,99 @@ public class RedisSampleCommandService implements
     private void executeSingleFlashSaleAttempt(
             boolean useLock,
             boolean fairLock,
+            String skuId,
+            String buyerId,
+            String lockMode,
+            String traceId,
             String lockKey,
             String stockKey,
             Duration lockWait,
+            AtomicBoolean soldOutFlag,
+            Semaphore admissionGate,
             AtomicInteger successCount,
             AtomicInteger outOfStockCount,
             AtomicInteger lockTimeoutCount) {
-        if (!useLock) {
-            deductOneUnit(stockKey, successCount, outOfStockCount);
+        // L1 售罄快速失敗：有鎖模式下庫存歸 0 後，其餘九千多筆請求奈秒級秒拒，免無效排隊搶鎖
+        if (useLock && soldOutFlag.get()) {
+            outOfStockCount.incrementAndGet();
             return;
         }
 
         try {
+            admissionGate.acquire();
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+
+        try {
+            if (!useLock) {
+                deductAndCreateOrder(skuId, buyerId, lockMode, traceId, stockKey, null, successCount, outOfStockCount);
+                return;
+            }
+
+            if (soldOutFlag.get()) {
+                outOfStockCount.incrementAndGet();
+                return;
+            }
+
             if (fairLock) {
                 gatewayPort.executeWithFairLock(lockKey, lockWait, () -> {
-                    deductOneUnit(stockKey, successCount, outOfStockCount);
+                    deductAndCreateOrder(skuId, buyerId, lockMode, traceId, stockKey, soldOutFlag, successCount, outOfStockCount);
                     return Boolean.TRUE;
                 });
             } else {
                 gatewayPort.executeWithWatchdogLock(lockKey, lockWait, () -> {
-                    deductOneUnit(stockKey, successCount, outOfStockCount);
+                    deductAndCreateOrder(skuId, buyerId, lockMode, traceId, stockKey, soldOutFlag, successCount, outOfStockCount);
                     return Boolean.TRUE;
                 });
             }
         } catch (LockAcquisitionException ex) {
             lockTimeoutCount.incrementAndGet();
+        } finally {
+            admissionGate.release();
         }
     }
 
     /**
-     * 執行「讀取庫存 -> 模擬短暫 I/O -> 寫回新庫存」非原子三步驟，藉以對比加鎖前後的一致性差異
+     * 執行「讀取庫存 -> 模擬短暫 I/O -> 扣減庫存 -> 真實寫入 JPA 訂單表」流程
      *
+     * @param skuId           商品編號
+     * @param buyerId         買家識別碼
+     * @param lockMode        鎖模式
+     * @param traceId         全鏈路追蹤碼
      * @param stockKey        庫存快取鍵
+     * @param soldOutFlag     L1 售罄旗標（無鎖對照組傳入 {@code null}）
      * @param successCount    成功計數器
      * @param outOfStockCount 庫存不足計數器
      */
-    private void deductOneUnit(String stockKey, AtomicInteger successCount, AtomicInteger outOfStockCount) {
+    private void deductAndCreateOrder(
+            String skuId,
+            String buyerId,
+            String lockMode,
+            String traceId,
+            String stockKey,
+            AtomicBoolean soldOutFlag,
+            AtomicInteger successCount,
+            AtomicInteger outOfStockCount) {
         int current = gatewayPort.getStock(stockKey).orElse(0);
         if (current <= 0) {
+            if (soldOutFlag != null) {
+                soldOutFlag.set(true);
+            }
             outOfStockCount.incrementAndGet();
             return;
         }
+
         sleepSilently(SIMULATED_DEDUCT_IO_MILLIS);
-        gatewayPort.saveStock(stockKey, current - 1, FLASH_SALE_STOCK_TTL);
+        int remaining = current - 1;
+        gatewayPort.saveStock(stockKey, remaining, FLASH_SALE_STOCK_TTL);
+        recordRepositoryPort.saveFlashSaleOrder(skuId, buyerId, lockMode, remaining, traceId);
         successCount.incrementAndGet();
+
+        if (soldOutFlag != null && remaining <= 0) {
+            soldOutFlag.set(true);
+        }
     }
 
     /**

@@ -1,11 +1,13 @@
 package com.infra.redis.presentation.rest;
 
 import com.infra.redis.application.contract.DistributedLockExecutedResult;
+import com.infra.redis.application.contract.FlashSaleOrderGottenResult;
 import com.infra.redis.application.contract.FlashSaleRecordGottenResult;
 import com.infra.redis.application.contract.FlashSaleSimulatedResult;
 import com.infra.redis.application.contract.GetHotItemQuery;
 import com.infra.redis.application.contract.HotItemGottenResult;
 import com.infra.redis.application.contract.IdempotentOrderSubmittedResult;
+import com.infra.redis.application.contract.ListFlashSaleOrdersQuery;
 import com.infra.redis.application.contract.ListRateLimitRecordsQuery;
 import com.infra.redis.application.contract.RateLimitCheckedResult;
 import com.infra.redis.application.contract.RateLimitRecordGottenResult;
@@ -15,6 +17,7 @@ import com.infra.redis.application.port.in.ClearRateLimitRecordsUseCase;
 import com.infra.redis.application.port.in.ExecuteDistributedLockUseCase;
 import com.infra.redis.application.port.in.GetHotItemUseCase;
 import com.infra.redis.application.port.in.GetRedisSdkStatusUseCase;
+import com.infra.redis.application.port.in.ListFlashSaleOrdersUseCase;
 import com.infra.redis.application.port.in.ListFlashSaleRecordsUseCase;
 import com.infra.redis.application.port.in.ListRateLimitRecordsUseCase;
 import com.infra.redis.application.port.in.SimulateFlashSaleUseCase;
@@ -79,6 +82,9 @@ class RedisSampleControllerTest {
     private ListFlashSaleRecordsUseCase listFlashSaleRecordsUseCase;
 
     @Mock
+    private ListFlashSaleOrdersUseCase listFlashSaleOrdersUseCase;
+
+    @Mock
     private GetRedisSdkStatusUseCase getRedisSdkStatusUseCase;
 
     @BeforeEach
@@ -92,6 +98,7 @@ class RedisSampleControllerTest {
                 getHotItemUseCase,
                 listRateLimitRecordsUseCase,
                 listFlashSaleRecordsUseCase,
+                listFlashSaleOrdersUseCase,
                 getRedisSdkStatusUseCase,
                 new RedisSampleResourceAssembler()
         );
@@ -112,7 +119,7 @@ class RedisSampleControllerTest {
                 new DistributedLockExecutedResult("sample:lock:ord-1", "WATCHDOG_AUTO_RENEW", 3L, 200L, 205L, "OK")
         );
         when(simulateFlashSaleUseCase.simulate(any())).thenReturn(
-                new FlashSaleSimulatedResult("SKU-1", 10, 30, true, "WATCHDOG", 10, 20, 0, 0, false, 150L, "零超賣")
+                new FlashSaleSimulatedResult("SKU-1", 10, 10000, true, "WATCHDOG", 10, 9990, 0, 0, 10L, false, 350L, "零超賣")
         );
 
         mockMvc.perform(post("/api/v1/redis-sample/lock/execute")
@@ -202,7 +209,10 @@ class RedisSampleControllerTest {
                 new RateLimitRecordGottenResult(1001L, "sample:ratelimit:sms:1", 1, 3L, 10L, true, "ALLOWED", "trace-1", "放行", Instant.now())
         ));
         when(listFlashSaleRecordsUseCase.list()).thenReturn(List.of(
-                new FlashSaleRecordGottenResult(2001L, "SKU-1", 10, 30, true, "WATCHDOG", 10, 20, 0, 0, false, 120L, "trace-2", "零超賣", Instant.now())
+                new FlashSaleRecordGottenResult(2001L, "SKU-1", 10, 10000, true, "WATCHDOG", 10, 9990, 0, 0, 10L, false, 120L, "trace-2", "零超賣", Instant.now())
+        ));
+        when(listFlashSaleOrdersUseCase.list(new ListFlashSaleOrdersQuery("SKU-1"))).thenReturn(List.of(
+                new FlashSaleOrderGottenResult(3001L, "SKU-1", "BUYER-00001", "WATCHDOG", 9, "trace-2", Instant.now())
         ));
 
         mockMvc.perform(get("/api/v1/redis-sample/rate-limit/records").param("resourceKey", "sms:1"))
@@ -218,6 +228,12 @@ class RedisSampleControllerTest {
         mockMvc.perform(get("/api/v1/redis-sample/concurrency/flash-sale/records"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[0].skuId").value("SKU-1"))
+                .andExpect(jsonPath("$.data[0].persistedOrderCount").value(10))
                 .andExpect(jsonPath("$.data[0].oversold").value(false));
+
+        mockMvc.perform(get("/api/v1/redis-sample/concurrency/flash-sale/orders").param("skuId", "SKU-1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].orderId").value(3001))
+                .andExpect(jsonPath("$.data[0].buyerId").value("BUYER-00001"));
     }
 }

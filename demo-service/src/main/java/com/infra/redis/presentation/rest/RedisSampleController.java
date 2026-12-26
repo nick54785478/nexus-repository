@@ -2,6 +2,7 @@ package com.infra.redis.presentation.rest;
 
 import com.blcpgt.sdk.core.model.ApiResponse;
 import com.infra.redis.application.contract.DistributedLockExecutedResult;
+import com.infra.redis.application.contract.FlashSaleOrderGottenResult;
 import com.infra.redis.application.contract.FlashSaleRecordGottenResult;
 import com.infra.redis.application.contract.FlashSaleSimulatedResult;
 import com.infra.redis.application.contract.HotItemGottenResult;
@@ -14,6 +15,7 @@ import com.infra.redis.application.port.in.ClearRateLimitRecordsUseCase;
 import com.infra.redis.application.port.in.ExecuteDistributedLockUseCase;
 import com.infra.redis.application.port.in.GetHotItemUseCase;
 import com.infra.redis.application.port.in.GetRedisSdkStatusUseCase;
+import com.infra.redis.application.port.in.ListFlashSaleOrdersUseCase;
 import com.infra.redis.application.port.in.ListFlashSaleRecordsUseCase;
 import com.infra.redis.application.port.in.ListRateLimitRecordsUseCase;
 import com.infra.redis.application.port.in.SimulateFlashSaleUseCase;
@@ -24,6 +26,7 @@ import com.infra.redis.presentation.resource.in.ExecuteDistributedLockResource;
 import com.infra.redis.presentation.resource.in.SimulateFlashSaleResource;
 import com.infra.redis.presentation.resource.in.SubmitIdempotentOrderResource;
 import com.infra.redis.presentation.resource.out.DistributedLockExecutedResource;
+import com.infra.redis.presentation.resource.out.FlashSaleOrderRetrievedResource;
 import com.infra.redis.presentation.resource.out.FlashSaleRecordRetrievedResource;
 import com.infra.redis.presentation.resource.out.FlashSaleSimulatedResource;
 import com.infra.redis.presentation.resource.out.HotItemRetrievedResource;
@@ -69,6 +72,7 @@ public class RedisSampleController {
     private final GetHotItemUseCase getHotItemUseCase;
     private final ListRateLimitRecordsUseCase listRateLimitRecordsUseCase;
     private final ListFlashSaleRecordsUseCase listFlashSaleRecordsUseCase;
+    private final ListFlashSaleOrdersUseCase listFlashSaleOrdersUseCase;
     private final GetRedisSdkStatusUseCase getRedisSdkStatusUseCase;
     private final RedisSampleResourceAssembler resourceAssembler;
 
@@ -83,6 +87,7 @@ public class RedisSampleController {
      * @param getHotItemUseCase             熱點商品防擊穿查詢用例
      * @param listRateLimitRecordsUseCase   查詢限流紀錄清單用例
      * @param listFlashSaleRecordsUseCase   查詢秒殺壓測紀錄清單用例
+     * @param listFlashSaleOrdersUseCase    查詢搶購成功訂單明細用例
      * @param getRedisSdkStatusUseCase      查詢 Redis SDK 狀態用例
      * @param resourceAssembler             表現層防腐轉換器
      */
@@ -95,6 +100,7 @@ public class RedisSampleController {
             GetHotItemUseCase getHotItemUseCase,
             ListRateLimitRecordsUseCase listRateLimitRecordsUseCase,
             ListFlashSaleRecordsUseCase listFlashSaleRecordsUseCase,
+            ListFlashSaleOrdersUseCase listFlashSaleOrdersUseCase,
             GetRedisSdkStatusUseCase getRedisSdkStatusUseCase,
             RedisSampleResourceAssembler resourceAssembler) {
         this.executeDistributedLockUseCase = executeDistributedLockUseCase;
@@ -105,6 +111,7 @@ public class RedisSampleController {
         this.getHotItemUseCase = getHotItemUseCase;
         this.listRateLimitRecordsUseCase = listRateLimitRecordsUseCase;
         this.listFlashSaleRecordsUseCase = listFlashSaleRecordsUseCase;
+        this.listFlashSaleOrdersUseCase = listFlashSaleOrdersUseCase;
         this.getRedisSdkStatusUseCase = getRedisSdkStatusUseCase;
         this.resourceAssembler = resourceAssembler;
     }
@@ -135,8 +142,8 @@ public class RedisSampleController {
      * @return 統一 API 回應
      */
     @Operation(
-            summary = "2. 高併發秒殺扣庫存壓測 (有鎖零超賣 vs 無鎖對比)",
-            description = "以虛擬執行緒搭配 CountDownLatch 同時齊發多筆搶購請求；useLock=true 保證零超賣，切為 false 可直觀對比併發競態超賣"
+            summary = "2. 高併發電商搶購壓測 (支援 10,000 搶 10 真實寫入 DB 訂單表)",
+            description = "以 JDK 21 虛擬執行緒搭配 CountDownLatch 同時齊發（最高 10,000 併發），每搶購成功 1 件皆真實 INSERT 至 JPA 表 redis_flash_sale_order；useLock=true 嚴格僅寫入初始庫存筆數（0 超賣），切為 false 可直觀觀察超賣髒單"
     )
     @PostMapping("/concurrency/flash-sale")
     public ApiResponse<FlashSaleSimulatedResource> simulateFlashSale(
@@ -160,6 +167,26 @@ public class RedisSampleController {
     public ApiResponse<List<FlashSaleRecordRetrievedResource>> listFlashSaleRecords() {
         List<FlashSaleRecordGottenResult> results = listFlashSaleRecordsUseCase.list();
         return ApiResponse.success(resourceAssembler.toFlashSaleRecordResources(results));
+    }
+
+    /**
+     * 查詢 JPA 訂單表 ({@code redis_flash_sale_order}) 實際寫入之搶購成功訂單明細
+     *
+     * @param skuId 可選之商品編號篩選條件（留空查詢最新 100 筆）
+     * @return 統一 API 回應
+     */
+    @Operation(
+            summary = "2-2. 查詢搶購成功 DB 訂單明細表 (redis_flash_sale_order)",
+            description = "直接查詢寫入 H2/JPA 資料庫之搶購成功訂單明細，驗證 10,000 搶 10 時有鎖模式僅寫入 10 筆，無鎖模式則出現大量超賣訂單"
+    )
+    @GetMapping("/concurrency/flash-sale/orders")
+    public ApiResponse<List<FlashSaleOrderRetrievedResource>> listFlashSaleOrders(
+            @Parameter(description = "可選之商品編號（例如 SKU-10K-LOCKED）", example = "SKU-10K-LOCKED")
+            @RequestParam(required = false) String skuId) {
+        List<FlashSaleOrderGottenResult> results = listFlashSaleOrdersUseCase.list(
+                resourceAssembler.toListFlashSaleOrdersQuery(skuId)
+        );
+        return ApiResponse.success(resourceAssembler.toFlashSaleOrderResources(results));
     }
 
     /**
