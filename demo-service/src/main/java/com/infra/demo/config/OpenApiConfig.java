@@ -28,7 +28,7 @@ public class OpenApiConfig {
                         .title("Infra Project Nexus 私庫整合驗證與測試 API")
                         .version("1.0.0-SNAPSHOT")
                         .description("本測試服務專門用於驗證內部 Nexus 私有製品庫 (`http://localhost:8081`) 所發布之 " +
-                                "core-bom、core-common、core-starter-id、core-starter-jpa、core-starter-kafka 與 core-starter-rabbitmq。\n\n" +
+                                "blcpgt-infra-bom、blcpgt-infra-core、blcpgt-infra-starter-web、blcpgt-infra-starter-id、blcpgt-infra-starter-jpa、blcpgt-infra-starter-kafka、blcpgt-infra-starter-rabbitmq 與 blcpgt-infra-starter-redis。\n\n" +
                                 "架構全面遵循 **DDD 領域驅動設計** 與 **六角形架構 (Ports & Adapters)** 規範。")
                         .contact(new Contact()
                                 .name("Infra Architecture Team")

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.blcpgt.sdk</groupId>
+        <artifactId>blcpgt-infra-sdk</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>blcpgt-infra-starter-redis</artifactId>
+    <packaging>jar</packaging>
+
+    <name>blcpgt-infra-starter-redis</name>
+    <description>Standalone Redis Infrastructure Starter (Redisson 4.x Distributed Lock &amp; Rate Limiter + Jackson 3 Pure JSON Cache &amp; Idempotency)</description>
+
+    <dependencies>
+        <!-- 唯一內部依賴：純 Java 核心基座 (僅使用 BaseException / CommonErrorCode，嚴格零其餘子模組耦合) -->
+        <dependency>
+            <groupId>com.blcpgt.sdk</groupId>
+            <artifactId>blcpgt-infra-core</artifactId>
+        </dependency>
+
+        <!-- Redisson 4.x Spring Boot 4 Starter (同時提供 RedissonClient 與 Spring Data Redis StringRedisTemplate) -->
+        <dependency>
+            <groupId>org.redisson</groupId>
+            <artifactId>redisson-spring-boot-starter</artifactId>
+        </dependency>
+
+        <!-- Spring Boot Starter for Jackson 3 (純 UTF-8 JSON 快取序列化，零 @class 類別耦合) -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-jackson</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- 單元測試與自動裝配測試 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

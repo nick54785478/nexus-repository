@@ -1,0 +1,47 @@
+# ==============================================================================
+# RabbitMQ 子模組獨立測試配置 (Profile: rabbitmq)
+# 對應套件：com.infra.rabbitmq
+# 涵蓋範圍：專注驗證 blcpgt-infra-starter-rabbitmq 雙協議 (AMQP 0.9.1 / AMQP 1.0) 與 Redis 消費端分散式鎖
+# ==============================================================================
+
+spring:
+  # 1. RabbitMQ Broker 連線配置 (由下游微服務自行管理連線位址與憑證)
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:admin}
+    password: ${RABBITMQ_PASS:admin}
+
+  # 2. Redis 連線配置 (對應本地 docker compose: local-redis, 6379, --requirepass 0935)
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: "${REDIS_PASSWORD:0935}"
+      database: ${REDIS_DATABASE:0}
+
+  # 3. 獨立測試 RabbitMQ 時停用 Kafka Listener 自動啟動，避免未起 Kafka Broker 時反覆報錯
+  kafka:
+    listener:
+      auto-startup: false
+
+# 3. RabbitMQ SDK 外部化配置 (blcpgt-infra-starter-rabbitmq)
+blcpgt:
+  rabbitmq:
+    enabled: true
+    # 雙協議切換開關：
+    #   - amqp-0-9-1 : 傳統 AMQP 0.9.1 (預設，使用 spring-rabbit / RabbitTemplate)
+    #   - amqp-1-0   : RabbitMQ 4.x 原生 AMQP 1.0 (需於 pom.xml 引入 spring-rabbitmq-client 並註冊 AmqpConnectionFactory)
+    protocol: ${BLCPGT_RABBITMQ_PROTOCOL:amqp-0-9-1}
+    dead-letter-exchange: dlx.direct
+    dead-letter-queue: dlx.queue
+    plugin-mode: false # false = 原生 TTL + DLX；true = x-delayed-message 插件模式
+
+  # Redis 消費端分散式鎖配置 (blcpgt-infra-starter-redis)
+  redis:
+    enabled: true
+    key-prefix: demo-service
+    lock:
+      enabled: true
+      default-wait-time: 3s
+      watchdog-timeout: 30s

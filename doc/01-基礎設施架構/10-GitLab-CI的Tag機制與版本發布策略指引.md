@@ -17,7 +17,7 @@
 
 ## 二、解析 1：Git 版本標籤（版本發布觸發器）
 
-在 [.gitlab-ci.yml](file:///d:/桌面/MonoRepository/infra-project/core-module/.gitlab-ci.yml) 中，我們設計了雙軌制發布策略：
+在 [.gitlab-ci.yml](../../blcpgt-infra-sdk/.gitlab-ci.yml) 中，我們設計了雙軌制發布策略：
 
 ```mermaid
 flowchart TD
@@ -57,7 +57,7 @@ flowchart TD
 當您決定發布正式版本（如 `1.0.0`）時，請依序執行以下標準流程：
 
 ### 步驟 1：修改 `pom.xml` 去除 `-SNAPSHOT`
-開啟 [core-module/pom.xml](file:///d:/桌面/MonoRepository/infra-project/core-module/pom.xml)，將版本號修改為正式版：
+開啟 [core-module/pom.xml](../../blcpgt-infra-sdk/pom.xml)，將版本號修改為正式版：
 ```xml
 <!-- 從原本的 1.0.0-SNAPSHOT 改為 1.0.0 -->
 <version>1.0.0</version>

@@ -10,7 +10,7 @@
 ## 為什麼要將 `dev` 設為預設分支？
 
 在標準的 Git Flow 與我們的 CI/CD 架構中：
-1. **日常開發與快照發布**：團隊成員主要基於 `dev` 分支進行功能開發與合併。依據 [core-module/.gitlab-ci.yml](file:///d:/桌面/MonoRepository/infra-project/core-module/.gitlab-ci.yml)，每次推送至 `dev` 分支時，會自動觸發單元測試、SonarQube 代碼品質掃描，並自動編譯發布 **`-SNAPSHOT`（快照版）** 至 Nexus 私庫。
+1. **日常開發與快照發布**：團隊成員主要基於 `dev` 分支進行功能開發與合併。依據 [core-module/.gitlab-ci.yml](../../blcpgt-infra-sdk/.gitlab-ci.yml)，每次推送至 `dev` 分支時，會自動觸發單元測試、SonarQube 代碼品質掃描，並自動編譯發布 **`-SNAPSHOT`（快照版）** 至 Nexus 私庫。
 2. **預設分支體驗**：將 `dev` 設為預設分支後，團隊成員 Clone 專案時預設切換至 `dev`，GitLab 建立 Merge Request 時也會預設以 `dev` 作為目標分支。
 3. **正式發布保護**：`main` 分支僅用於穩定版本歸檔，並透過推送 Tag（如 `v1.0.0`）觸發正式 Release 發布，避免未經驗證的程式碼直接進入生產分支。
 

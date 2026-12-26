@@ -1,7 +1,7 @@
 package com.infra.demo.domain.task.exception;
 
-import com.infra.common.exception.BaseException;
-import com.infra.common.exception.CommonErrorCode;
+import com.blcpgt.sdk.core.exception.BaseException;
+import com.blcpgt.sdk.core.exception.CommonErrorCode;
 
 /**
  * 任務不存在領域例外 (Task Not Found Domain Exception)

@@ -1,6 +1,6 @@
 package com.infra.demo.presentation.rest;
 
-import com.infra.common.model.ApiResponse;
+import com.blcpgt.sdk.core.model.ApiResponse;
 import com.infra.demo.application.dto.TaskGottenResult;
 import com.infra.demo.application.port.in.CreateTaskUseCase;
 import com.infra.demo.application.port.in.GetTaskUseCase;

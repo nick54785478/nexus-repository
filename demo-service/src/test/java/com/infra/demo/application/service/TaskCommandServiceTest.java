@@ -1,8 +1,8 @@
 package com.infra.demo.application.service;
 
-import com.infra.common.port.id.IdGeneratorPort;
-import com.infra.common.port.id.SequenceGeneratorPort;
-import com.infra.common.port.messaging.DomainEventPublisherPort;
+import com.blcpgt.sdk.id.application.port.IdGenerator;
+import com.blcpgt.sdk.id.application.port.SequenceGenerator;
+import com.blcpgt.sdk.kafka.application.port.KafkaMessagePublisher;
 import com.infra.demo.application.assembler.TaskDtoAssembler;
 import com.infra.demo.application.dto.TaskGottenResult;
 import com.infra.demo.application.port.in.command.CompleteTaskCommand;
@@ -46,16 +46,16 @@ import static org.mockito.Mockito.when;
 class TaskCommandServiceTest {
 
     @Mock
-    private IdGeneratorPort idGeneratorPort;
+    private IdGenerator idGeneratorPort;
 
     @Mock
-    private SequenceGeneratorPort sequenceGeneratorPort;
+    private SequenceGenerator sequenceGeneratorPort;
 
     @Mock
     private TaskRepositoryPort taskRepositoryPort;
 
     @Mock
-    private DomainEventPublisherPort domainEventPublisherPort;
+    private KafkaMessagePublisher kafkaMessagePublisher;
 
     private final TaskDtoAssembler dtoAssembler = new TaskDtoAssembler();
 
@@ -67,8 +67,9 @@ class TaskCommandServiceTest {
                 idGeneratorPort,
                 sequenceGeneratorPort,
                 taskRepositoryPort,
-                domainEventPublisherPort,
-                dtoAssembler
+                kafkaMessagePublisher,
+                dtoAssembler,
+                "task-events"
         );
     }
 
@@ -103,9 +104,9 @@ class TaskCommandServiceTest {
         assertThat(result.status()).isEqualTo(TaskStatus.PENDING.name());
         assertThat(result.version()).isEqualTo(0);
 
-        // 驗證領域事件發布
+        // 驗證領域事件發布 (傳入 taskNo 作為 targetId / 分區鍵，純業務事件實作 BaseEvent)
         ArgumentCaptor<TaskCreatedEvent> eventCaptor = ArgumentCaptor.forClass(TaskCreatedEvent.class);
-        verify(domainEventPublisherPort).publish(eq("task-events"), eventCaptor.capture());
+        verify(kafkaMessagePublisher).publish(eq("task-events"), eq("TSK-20261130-000001"), eventCaptor.capture());
         TaskCreatedEvent capturedEvent = eventCaptor.getValue();
         assertThat(capturedEvent.getTaskId()).isEqualTo(1795874553370L);
         assertThat(capturedEvent.getTaskNo()).isEqualTo("TSK-20261130-000001");

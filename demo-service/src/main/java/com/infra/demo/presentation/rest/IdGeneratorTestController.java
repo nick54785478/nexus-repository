@@ -1,8 +1,8 @@
 package com.infra.demo.presentation.rest;
 
-import com.infra.common.model.ApiResponse;
-import com.infra.common.port.id.IdGeneratorPort;
-import com.infra.common.port.id.SequenceGeneratorPort;
+import com.blcpgt.sdk.core.model.ApiResponse;
+import com.blcpgt.sdk.id.application.port.IdGenerator;
+import com.blcpgt.sdk.id.application.port.SequenceGenerator;
 import com.infra.demo.presentation.resource.out.IdGeneratedResource;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -16,23 +16,23 @@ import org.springframework.web.bind.annotation.RestController;
  * 發號器切片專屬測試控制器 (Id Generator Test Controller)
  * <p>
  * <b>【架構定位】</b><br>
- * 直接注入並測試 {@code core-starter-id} 的 {@link IdGeneratorPort} 與 {@link SequenceGeneratorPort}，
+ * 直接注入並測試 {@code blcpgt-infra-starter-id} 的 {@link IdGenerator} 與 {@link SequenceGenerator}，
  * 供開發者與架構師即時對比無狀態雪花 ID 與有狀態 DB 流水號之差異。
  * </p>
  *
  * @author Infra Architecture Team
  * @since 1.0.0
  */
-@Tag(name = "2. 發號器切片獨立測試 API (core-starter-id 驗證)", description = "直接測試 Twitter 雪花演算法 (400萬+ TPS 純記憶體) 與資料庫悲觀鎖 (單調連續/每日歸零) 雙發號能力")
+@Tag(name = "2. 發號器切片獨立測試 API (blcpgt-infra-starter-id 驗證)", description = "直接測試 Twitter 雪花演算法 (400萬+ TPS 純記憶體) 與資料庫悲觀鎖 (單調連續/每日歸零) 雙發號能力")
 @RestController
 @RequestMapping("/api/v1/id-test")
 public class IdGeneratorTestController {
 
-    private final IdGeneratorPort idGeneratorPort;
-    private final SequenceGeneratorPort sequenceGeneratorPort;
+    private final IdGenerator idGeneratorPort;
+    private final SequenceGenerator sequenceGeneratorPort;
 
-    public IdGeneratorTestController(IdGeneratorPort idGeneratorPort,
-                                     SequenceGeneratorPort sequenceGeneratorPort) {
+    public IdGeneratorTestController(IdGenerator idGeneratorPort,
+                                     SequenceGenerator sequenceGeneratorPort) {
         this.idGeneratorPort = idGeneratorPort;
         this.sequenceGeneratorPort = sequenceGeneratorPort;
     }

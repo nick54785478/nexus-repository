@@ -1,12 +1,12 @@
 package com.infra.demo.presentation.rest;
 
-import com.infra.common.port.id.IdGeneratorPort;
-import com.infra.common.port.id.SequenceGeneratorPort;
+import com.blcpgt.sdk.id.application.port.IdGenerator;
+import com.blcpgt.sdk.id.application.port.SequenceGenerator;
 import com.infra.demo.application.dto.TaskGottenResult;
 import com.infra.demo.application.port.in.CreateTaskUseCase;
 import com.infra.demo.application.port.in.GetTaskUseCase;
 import com.infra.demo.application.view.TaskGottenView;
-import com.infra.demo.config.GlobalExceptionHandler;
+import com.blcpgt.sdk.web.infra.advice.GlobalExceptionHandler;
 import com.infra.demo.presentation.assembler.TaskResourceAssembler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -41,10 +41,10 @@ class TaskControllerTest {
     private GetTaskUseCase getTaskUseCase;
 
     @Mock
-    private IdGeneratorPort idGeneratorPort;
+    private IdGenerator idGeneratorPort;
 
     @Mock
-    private SequenceGeneratorPort sequenceGeneratorPort;
+    private SequenceGenerator sequenceGeneratorPort;
 
     private final TaskResourceAssembler resourceAssembler = new TaskResourceAssembler();
 

@@ -2,10 +2,16 @@
 
 `demo-service` 是一個依據 **DDD（領域驅動設計）**、**CQRS（命令查詢職責分離）** 與 **六角形架構（Ports & Adapters / Clean Architecture）** 打造的標準下游業務微服務範例工程。
 
-本專案的核心目標在於**完整示範並即時驗證**如何自內部 **Nexus 3 私有製品庫 (`http://localhost:8081`)** 引入中台共用庫（`core-bom`、`core-starter-id`、`core-starter-jpa`、`core-starter-kafka`、`core-starter-rabbitmq`），並提供具備 **OpenAPI 3 / Swagger UI** 的視覺化互動控制台，讓開發者與架構師能一鍵呼叫 API 驗證私庫的各項發號、審計、雙 EDA 訊息發布、CQRS 讀端直接投影 (Direct DB Projection) 與 Kafka DLQ 重試隔離能力。
+本專案的核心目標在於**完整示範並即時驗證**如何自內部 **Nexus 3 私有製品庫 (`http://localhost:8081`)** 引入個人基礎設施 SDK（`blcpgt-infra-bom`、`blcpgt-infra-core`、`blcpgt-infra-starter-web`、`blcpgt-infra-starter-id`、`blcpgt-infra-starter-jpa`、`blcpgt-infra-starter-kafka`、`blcpgt-infra-starter-rabbitmq`），並提供具備 **OpenAPI 3 / Swagger UI** 的視覺化互動控制台，讓開發者與架構師能一鍵呼叫 API 驗證私庫的全鏈路追蹤、統一異常攔截、發號、審計、雙 EDA 訊息發布、CQRS 讀端直接投影 (Direct DB Projection) 與 Kafka DLQ 重試隔離能力。
 
 > [!IMPORTANT]
 > `demo-service` 為本地端到端實戰與驗證工程，僅供本地開發除錯與架構參考，**嚴禁推送到遠端 Git 倉庫**。
+>
+> **分模組 API 測試情境手冊與腳本**：
+> - Demo 綜合業務（Task / Kafka / ID / RabbitMQ 基礎）：[01-Demo綜合業務API測試情境手冊.md](./doc/01-Demo綜合業務API測試情境手冊.md)
+> - RabbitMQ 雙協議獨立測試：[02-RabbitMQ子模組API測試情境手冊.md](./doc/02-RabbitMQ子模組API測試情境手冊.md)
+> - Redis 鎖／高併發／限流／JPA 紀錄表測試：[03-Redis子模組API測試情境手冊.md](./doc/03-Redis子模組API測試情境手冊.md)
+> - Redis API 自動化驗證腳本：[test-redis-sample-api.ps1](./scripts/test-redis-sample-api.ps1) ｜ IntelliJ HTTP Client：[redis-sample-api.http](./scripts/redis-sample-api.http)
 
 ---
 
@@ -42,7 +48,7 @@ flowchart TB
 
     subgraph NexusRegistry ["Nexus 3 私有製品庫 Port 8081"]
         PublicGroup["maven-public 統一端點"]
-        SnapRepo["maven-snapshots<br/>(core-starter-id, core-starter-jpa 等)"]
+        SnapRepo["maven-snapshots<br/>(blcpgt-infra-starter-id, blcpgt-infra-starter-jpa 等)"]
         PublicGroup --> SnapRepo
     end
 
@@ -80,16 +86,16 @@ flowchart TB
 3. **RabbitMQ 延遲調度拓撲 (TTL + DLX)**：
    - 專門的延遲消息發送與消費拓撲：訊息投遞至無消費者的 `demo.delay.ttl.queue` 暫存倒數，過期後經 `demo.delay.dlx` 路由至 `demo.delay.queue`，由 `RabbitDelayTestConsumer` 消費。
 4. **雙發號體系**：
-   - `core-starter-id` 提供之 64-bit 雪花算法（分散式主鍵）與資料庫行級悲觀排他鎖（跨日重置連續流水號，如 `TSK-20261130-000001`）。
+   - `blcpgt-infra-starter-id` 提供之 64-bit 雪花算法（分散式主鍵）與資料庫行級悲觀排他鎖（跨日重置連續流水號，如 `TSK-20261130-000001`）。
 
 ---
 
 ## 二、如何配置 Maven settings.xml 解決 401 Unauthorized 認證問題
 
 ### 1. 為什麼會出現 401 Unauthorized？
-Maven 的標準安全規範**嚴格禁止在 `pom.xml` 中寫入帳號密碼**。當 Nexus 私庫關閉了匿名存取（Anonymous Access）時，若開發者本地 Maven 未提供認證憑證，向 Nexus 拉取 `core-bom` 等製品時便會被 Nexus 阻斷並回傳 `status code: 401, reason phrase: Unauthorized (401)`。
+Maven 的標準安全規範**嚴格禁止在 `pom.xml` 中寫入帳號密碼**。當 Nexus 私庫關閉了匿名存取（Anonymous Access）時，若開發者本地 Maven 未提供認證憑證，向 Nexus 拉取 `blcpgt-infra-bom` 等製品時便會被 Nexus 阻斷並回傳 `status code: 401, reason phrase: Unauthorized (401)`。
 
-本專案已在根目錄下內建了一份現成的 [settings.xml](file:///d:/桌面/MonoRepository/infra-project/demo-service/settings.xml)，預設綁定內部專用讀取帳號 `ci-deployer:password123`。
+本專案已在根目錄下內建了一份現成的 [settings.xml](./settings.xml)，預設綁定內部專用讀取帳號 `ci-deployer:password123`。
 
 ### 2. 推薦解決方案：
 - **在 IntelliJ IDEA 中直接指定專案的 `settings.xml`**：
@@ -101,7 +107,7 @@ Maven 的標準安全規範**嚴格禁止在 `pom.xml` 中寫入帳號密碼**�
 ### 3. 如何驗證配置成功？
 若想確認 IDEA 是否正確透過專案的 `settings.xml` 讀取 Nexus 私庫：
 1. **檢查本地全域環境**：確保本機全域 `~/.m2/settings.xml` 中未配置 Nexus 資訊（或為乾淨空白設定）。
-2. **觀察 IDEA 依賴解析**：在 IDEA Maven 面板點選 🔄 **Reload All Maven Projects**，觀察底部 **Build / Sync** 控制台日誌，顯示綠色勾勾 `BUILD SUCCESS`，且程式碼中引用 `com.infra.*` 無任何紅字即表示成功。
+2. **觀察 IDEA 依賴解析**：在 IDEA Maven 面板點選 🔄 **Reload All Maven Projects**，觀察底部 **Build / Sync** 控制台日誌，顯示綠色勾勾 `BUILD SUCCESS`，且程式碼中引用 `com.blcpgt.sdk.*` 無任何紅字即表示成功。
 3. **執行 Lifecycle 編譯驗證**：在 Maven 面板展開 `demo-service` $\rightarrow$ **Lifecycle**，雙擊 **`clean`** 後雙擊 **`compile`**，控制台輸出 `[INFO] BUILD SUCCESS` 即驗證完成。
 
 ---
@@ -112,14 +118,25 @@ Maven 的標準安全規範**嚴格禁止在 `pom.xml` 中寫入帳號密碼**�
 
 ```text
 demo-service/
-├── pom.xml                                     # 引入 core-bom 與各 Starter 切片，配置 maven-public 倉庫
+├── pom.xml                                     # 引入 blcpgt-infra-bom 與各 Starter 切片，配置 maven-public 倉庫
 ├── settings.xml                                # 專用 Nexus 認證設定
 ├── src/main/resources/
-│   └── application.yml                          # H2 內嵌資料庫、JPA、Kafka、RabbitMQ 與 OpenAPI 設定
-└── src/main/java/com/infra/demo/
-    ├── DemoApplication.java                    # 啟動類 (@SpringBootApplication + @EnableInfraSequence)
-    │
-    ├── domain/task/                            # 【DDD 領域層 (Pure Java, 零框架, 零 Lombok)】
+│   ├── application.yml                         # 主入口共用設定（Server / H2 / JPA / Swagger，透過 spring.profiles.active 單一切換子模組）
+│   ├── application-demo.yml                    # Profile: demo（完整 Demo：ID / JPA / Kafka / RabbitMQ）
+│   └── application-rabbitmq.yml                # Profile: rabbitmq（獨立驗證 RabbitMQ 雙協議 AMQP 0.9.1 / 1.0，停用 Kafka Listener）
+└── src/main/java/com/infra/
+    ├── DemoApplication.java                    # 啟動類 (@SpringBootApplication，置於共同根套件自動掃描 com.infra.*)
+    ├── rabbitmq/                               # 【獨立 RabbitMQ 雙協議六角範例 (AMQP 0.9.1 / AMQP 1.0)】
+    │   ├── application/
+    │   │   ├── contract/                       # 整合 Command / Result DTO / BaseEvent 契約物件
+    │   │   ├── port/in/                        # DispatchDelaySampleUseCase
+    │   │   ├── port/out/                       # DelaySamplePublisherPort (隔離底層 MQ SDK)
+    │   │   └── service/                        # RabbitDelaySampleCommandService
+    │   ├── infrastructure/adapter/             # RabbitDelaySamplePublisherAdapter (橋接 SDK RabbitDelayPublisher)
+    │   ├── presentation/                       # RabbitSampleController / Assembler / Resources / RabbitDelaySampleConsumer
+    │   └── config/                             # RabbitSampleTopologyConfig (sample.delay.ttl.queue -> sample.delay.queue)
+    └── demo/
+        ├── domain/task/                        # 【DDD 領域層 (Pure Java, 零框架, 零 Lombok)】
     │   ├── aggregate/
     │   │   ├── root/
     │   │   │   └── Task.java                   # 任務聚合根 (封裝狀態不變性 Invariants，嚴守版本號)
@@ -169,8 +186,8 @@ demo-service/
     ├── presentation/                           # 【表現層 (Inbound Adapters / Controllers)】
     │   ├── rest/
     │   │   ├── TaskController.java             # 任務核心業務 API
-    │   │   ├── IdGeneratorTestController.java  # core-starter-id 雙發號能力獨立測試 API
-    │   │   └── RabbitMqTestController.java     # core-starter-rabbitmq 延遲訊息獨立測試 API
+    │   │   ├── IdGeneratorTestController.java  # blcpgt-infra-starter-id 雙發號能力獨立測試 API
+    │   │   └── RabbitMqTestController.java     # blcpgt-infra-starter-rabbitmq 延遲訊息獨立測試 API
     │   ├── consumer/
     │   │   ├── TaskEventKafkaConsumer.java     # Kafka 領域事件消費 (含 onTaskCreated 與 onTaskCreatedDlt)
     │   │   └── RabbitDelayTestConsumer.java    # RabbitMQ 延遲到期消費
@@ -189,8 +206,8 @@ demo-service/
     └── config/                                 # 【配置層 (The Dirtiest Layer)】
         ├── OpenApiConfig.java                  # OpenAPI 3 / Swagger 規格設定
         ├── KafkaConsumerConfig.java            # Kafka DefaultErrorHandler + DLQ 死信路由配置
-        ├── RabbitMqConfig.java                 # RabbitMQ TTL 暫存隊列與 DLX 死信交換機配置
-        └── GlobalExceptionHandler.java         # 全域異常攔截並回傳中台標準 ApiResponse<T>
+        └── RabbitMqConfig.java                 # RabbitMQ TTL 暫存隊列與 DLX 死信交換機配置
+        # (TraceIdFilter 與 GlobalExceptionHandler 已收斂至 blcpgt-infra-starter-web 自動裝配)
 ```
 
 ---
@@ -261,4 +278,4 @@ curl -X POST http://localhost:8080/api/v1/rabbitmq-test/delay-message \
 ```bash
 mvn test
 ```
-包含 CQRS 寫端流程、CQRS 讀端 Direct DB Projection、Kafka 消費重試與 DLQ 路由、RabbitMQ 延遲訊息發送等 16 項單元與整合測試，全數通過（`BUILD SUCCESS`）。
+包含多模組 YAML Profile 載入、CQRS 寫端流程、CQRS 讀端 Direct DB Projection、Kafka 消費重試與 DLQ 路由、RabbitMQ 雙協議六角範例（UseCase / Outbound Adapter / Consumer / Controller）等 25 項單元測試，全數通過（`BUILD SUCCESS`）。

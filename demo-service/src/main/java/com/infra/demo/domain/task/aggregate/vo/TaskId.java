@@ -7,7 +7,7 @@ import java.util.Objects;
  * 任務唯一標識值物件 (Task ID Value Object)
  * <p>
  * <b>【架構定位】</b><br>
- * 遵循 DDD 實質物件規範，由底層 {@code core-starter-id} 之雪花演算法生成，封裝內部 64-bit 唯一標識。
+ * 遵循 DDD 實質物件規範，由底層 {@code blcpgt-infra-starter-id} 之雪花演算法生成，封裝內部 64-bit 唯一標識。
  * 純 Java 實作，不可變且零外部依賴。
  * </p>
  *

@@ -1,12 +1,12 @@
-# Java 底層共用庫 POM 與 GitLab CI/CD 整合配置規範手冊
+# Java 個人 SDK (`blcpgt-infra-sdk`) POM 與 GitLab CI/CD 整合配置規範手冊
 
-本文件針對 Java 底層共用庫（以 `core-module` 為例），詳細解構 **`pom.xml`**、**`settings.xml`** 與 **`.gitlab-ci.yml`** 的整體設計理念、參數意義與互動機制，作為團隊後續新增或維護其他微服務／共用庫的標準範本。
+本文件針對個人微服務基礎設施多模組 SDK（`blcpgt-infra-sdk`），詳細解構 **`pom.xml`**、**`settings.xml`** 與 **`.gitlab-ci.yml`** 的整體設計理念、參數意義與互動機制，作為後續新增子模組或維護其他微服務的標準範本。
 
 ---
 
-## 一、核心設計思維：業務微服務 vs 底層共用庫 (Library)
+## 一、核心設計思維：業務微服務 vs 基礎設施 SDK (Library)
 
-在一般的業務微服務（如 `auth-service`）中，建置目標通常是產出一個「可直接以 `java -jar` 執行的 Fat JAR」；但**底層共用庫（如 `core-module`）**的目標是**「讓其他微服務透過 Maven Dependency 引入其 Class 與方法」**。
+在一般的業務微服務（如 `demo-service`、`order-service`）中，建置目標通常是產出一個「可直接以 `java -jar` 執行的 Fat JAR」；但**基礎設施 SDK（如 `blcpgt-infra-sdk`）**的目標是**「讓其他微服務透過 Maven Dependency 按需個別引入其介面與自動裝配實作」**。
 
 因此在 POM 與 CI 設定上有以下三大核心差異：
 1. **禁用 Fat JAR 打包**：必須關閉 Spring Boot 的 `repackage`，否則產出的 JAR 內部結構會被 Spring Boot 特殊類加載器重構，導致下游微服務找不到 Class。
@@ -17,13 +17,14 @@
 
 ## 二、`pom.xml` 完整架構解析
 
-完整檔案位於 [core-module/pom.xml](file:///d:/桌面/MonoRepository/infra-project/core-module/pom.xml)。
+完整檔案位於 [blcpgt-infra-sdk/pom.xml](../../blcpgt-infra-sdk/pom.xml)。
 
 ### 1. 專案版本號規範 (`<version>`)
 ```xml
-<groupId>com.infra</groupId>
-<artifactId>core-module</artifactId>
+<groupId>com.blcpgt.sdk</groupId>
+<artifactId>blcpgt-infra-sdk</artifactId>
 <version>1.0.0-SNAPSHOT</version>
+<packaging>pom</packaging>
 ```
 - **開發與迭代期**：版號後綴必須帶有 `-SNAPSHOT`（快照版）。發布時 Maven 會自動將其派發至 Nexus 的 `maven-snapshots` 倉庫，允許 CI 每次 Push 覆蓋更新。
 - **正式發布期**：將版號改為正式版（例如 `1.0.0`），發布時 Maven 會導向 `maven-releases` 倉庫，此倉庫設有 `Disable redeploy`，確保版本不可竄改與建置可重現。
@@ -106,7 +107,7 @@
 
 ## 三、Starter 自動裝配機制：微服務引入依賴後「自動生效」的關鍵
 
-在傳統 Java 庫中，如果你在 `pom.xml` 引入了一個 JAR，Spring 並不會知道要去註冊裡面的 Bean，除非下游專案在 `@ComponentScan` 顯式加上套件路徑（例如 `com.infra`）或手動使用 `@Import`。但這會**嚴重破壞微服務的封裝性與侵入業務代碼**。
+在傳統 Java 庫中，如果你在 `pom.xml` 引入了一個 JAR，Spring 並不會知道要去註冊裡面的 Bean，除非下游專案在 `@ComponentScan` 顯式加上套件路徑（例如 `com.blcpgt.sdk`）或手動使用 `@Import`。但這會**嚴重破壞微服務的封裝性與侵入業務代碼**。
 
 在 Spring Boot 3.x / 4.x 架構中，**實現「零配置、開箱即用」的核心，正是 `AutoConfiguration.imports`！**
 
@@ -114,25 +115,25 @@
 
 ```mermaid
 flowchart TD
-    subgraph MavenStage ["階段 1：Maven 編譯與打包期 (Classpath 存在)"]
-        DownstreamPom["下游微服務 pom.xml\n<dependency>core-starter-rabbitmq</dependency>"]
-        MavenRepo["Nexus 私庫下載 JAR\n放入專案 Classpath"]
+    subgraph MavenStage ["階段 1：Maven 編譯與打包期 Classpath 存在"]
+        DownstreamPom["下游微服務 pom.xml<br/>blcpgt-infra-starter-rabbitmq"]
+        MavenRepo["Nexus 私庫下載 JAR<br/>放入專案 Classpath"]
         DownstreamPom --> MavenRepo
     end
 
-    subgraph SpringSPI ["階段 2：Spring Boot 啟動期 (SPI 服務發現)"]
-        BootApp["下游啟動類 @SpringBootApplication\n(觸發 @EnableAutoConfiguration)"]
-        ScanImports["AutoConfigurationLoader 自動掃描所有 JAR 內部：\nMETA-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports"]
-        LoadClass["讀取檔案內容取得完整類路徑：\ncom.infra.rabbitmq.config.RabbitStarterAutoConfiguration"]
+    subgraph SpringSPI ["階段 2：Spring Boot 啟動期 SPI 服務發現"]
+        BootApp["下游啟動類 @SpringBootApplication<br/>(觸發 @EnableAutoConfiguration)"]
+        ScanImports["AutoConfigurationLoader 自動掃描所有 JAR 內部：<br/>META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports"]
+        LoadClass["讀取檔案內容取得完整類路徑：<br/>com.blcpgt.sdk.rabbitmq.config.RabbitSdkAutoConfiguration"]
         BootApp --> ScanImports
         ScanImports --> LoadClass
     end
 
-    subgraph ConditionalCheck ["階段 3：條件化裝配 (Conditional Evaluation)"]
+    subgraph ConditionalCheck ["階段 3：條件化裝配 Conditional Evaluation"]
         CheckClass["檢查 @ConditionalOnClass(RabbitTemplate.class)"]
-        CheckProperty["檢查 @ConditionalOnProperty(infra.rabbitmq.enabled)"]
+        CheckProperty["檢查 @ConditionalOnProperty(blcpgt.rabbitmq.enabled)"]
         CheckBean["檢查 @ConditionalOnMissingBean"]
-        InstantiateBean["向 Spring 容器註冊 Bean：\nRabbitDelayQueuePublisherAdapter 等"]
+        InstantiateBean["向 Spring 容器註冊預設實作 Bean"]
         
         LoadClass --> CheckClass
         CheckClass --> CheckProperty
@@ -144,12 +145,12 @@ flowchart TD
 ```
 
 ### 2. 核心檔案定義規範 (`AutoConfiguration.imports`)
-以 `core-starter-rabbitmq` 為例，該檔案必須置於：
+以 `blcpgt-infra-starter-rabbitmq` 為例，該檔案必須置於：
 `src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`
 
 檔案內容僅需一行完整的類別全路徑：
 ```text
-com.infra.rabbitmq.config.RabbitStarterAutoConfiguration
+com.blcpgt.sdk.rabbitmq.config.RabbitStarterAutoConfiguration
 ```
 
 ### 3. Spring Boot 版本演進差異 (避坑關鍵)
@@ -167,7 +168,7 @@ com.infra.rabbitmq.config.RabbitStarterAutoConfiguration
 
 ## 四、`settings.xml` 安全認證與鏡像加速
 
-完整檔案位於 [core-module/settings.xml](file:///d:/桌面/MonoRepository/infra-project/core-module/settings.xml)。
+完整檔案位於 [blcpgt-infra-sdk/settings.xml](../../blcpgt-infra-sdk/settings.xml)。
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -214,7 +215,7 @@ com.infra.rabbitmq.config.RabbitStarterAutoConfiguration
 
 ## 五、`.gitlab-ci.yml` CI/CD 流程規劃
 
-完整檔案位於 [core-module/.gitlab-ci.yml](file:///d:/桌面/MonoRepository/infra-project/core-module/.gitlab-ci.yml)。
+完整檔案位於 [blcpgt-infra-sdk/.gitlab-ci.yml](../../blcpgt-infra-sdk/.gitlab-ci.yml)。
 
 ```yaml
 image: maven:3.9-eclipse-temurin-21
@@ -243,8 +244,11 @@ build-and-test:
   artifacts:
     when: always
     paths:
-      - target/surefire-reports/
-      - target/jacoco.exec
+      - "**/target/classes/"
+      - "**/target/test-classes/"
+      - "**/target/surefire-reports/"
+      - "**/target/site/jacoco/"
+      - "**/target/jacoco.exec"
     expire_in: 1 day
 
 # 階段 2：SonarQube 程式碼品質掃描
@@ -324,7 +328,7 @@ deploy-release:
    ```
 3. **執行發布**：
    ```powershell
-   cd d:\桌面\MonoRepository\infra-project\core-module
+   cd d:\桌面\MonoRepository\infra-project\blcpgt-infra-sdk
    mvn clean deploy --settings settings.xml -DskipTests
    ```
    如此一來，本機環境與 GitLab CI 容器環境即可共用同一套 `pom.xml` 與 `settings.xml`，達到 100% 的環境一致性。

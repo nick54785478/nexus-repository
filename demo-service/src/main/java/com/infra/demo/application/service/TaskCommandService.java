@@ -1,8 +1,8 @@
 package com.infra.demo.application.service;
 
-import com.infra.common.port.id.IdGeneratorPort;
-import com.infra.common.port.id.SequenceGeneratorPort;
-import com.infra.common.port.messaging.DomainEventPublisherPort;
+import com.blcpgt.sdk.id.application.port.IdGenerator;
+import com.blcpgt.sdk.id.application.port.SequenceGenerator;
+import com.blcpgt.sdk.kafka.application.port.KafkaMessagePublisher;
 import com.infra.demo.application.assembler.TaskDtoAssembler;
 import com.infra.demo.application.dto.TaskGottenResult;
 import com.infra.demo.application.port.in.CompleteTaskUseCase;
@@ -17,6 +17,7 @@ import com.infra.demo.domain.task.event.TaskCreatedEvent;
 import com.infra.demo.domain.task.exception.TaskNotFoundException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,27 +41,29 @@ public class TaskCommandService implements CreateTaskUseCase, CompleteTaskUseCas
 
     private static final Logger log = LoggerFactory.getLogger(TaskCommandService.class);
 
-    private static final String TOPIC_TASK_EVENTS = "task-events";
     private static final String SEQUENCE_KEY_TASK = "TASK";
     private static final String SEQUENCE_PREFIX_TASK = "TSK";
     private static final int SEQUENCE_LENGTH = 6;
 
-    private final IdGeneratorPort idGeneratorPort;
-    private final SequenceGeneratorPort sequenceGeneratorPort;
+    private final IdGenerator idGeneratorPort;
+    private final SequenceGenerator sequenceGeneratorPort;
     private final TaskRepositoryPort taskRepositoryPort;
-    private final DomainEventPublisherPort domainEventPublisherPort;
+    private final KafkaMessagePublisher kafkaMessagePublisher;
     private final TaskDtoAssembler dtoAssembler;
+    private final String taskEventsTopic;
 
-    public TaskCommandService(IdGeneratorPort idGeneratorPort,
-                              SequenceGeneratorPort sequenceGeneratorPort,
+    public TaskCommandService(IdGenerator idGeneratorPort,
+                              SequenceGenerator sequenceGeneratorPort,
                               TaskRepositoryPort taskRepositoryPort,
-                              DomainEventPublisherPort domainEventPublisherPort,
-                              TaskDtoAssembler dtoAssembler) {
+                              KafkaMessagePublisher kafkaMessagePublisher,
+                              TaskDtoAssembler dtoAssembler,
+                              @Value("${demo.kafka.topics.task-events:task-events}") String taskEventsTopic) {
         this.idGeneratorPort = idGeneratorPort;
         this.sequenceGeneratorPort = sequenceGeneratorPort;
         this.taskRepositoryPort = taskRepositoryPort;
-        this.domainEventPublisherPort = domainEventPublisherPort;
+        this.kafkaMessagePublisher = kafkaMessagePublisher;
         this.dtoAssembler = dtoAssembler;
+        this.taskEventsTopic = taskEventsTopic;
     }
 
     /**
@@ -83,13 +86,13 @@ public class TaskCommandService implements CreateTaskUseCase, CompleteTaskUseCas
         // 4. 持久化至資料庫
         Task savedTask = taskRepositoryPort.save(task);
 
-        // 5. 發布領域事件至 Kafka
+        // 5. 發布領域事件至 Kafka (以 taskNo 作為 targetId / Partition Key，由 Publisher 自動生成中繼資料並轉 JSON 投遞)
         TaskCreatedEvent domainEvent = new TaskCreatedEvent(
                 savedTask.getId().getValue(),
                 savedTask.getTaskNo().getValue(),
                 savedTask.getTitle()
         );
-        domainEventPublisherPort.publish(TOPIC_TASK_EVENTS, domainEvent);
+        kafkaMessagePublisher.publish(taskEventsTopic, savedTask.getTaskNo().getValue(), domainEvent);
 
         log.info("[TaskCommandService] 任務建立成功並發布領域事件：TaskId=[{}], TaskNo=[{}], Version=[{}]",
                 savedTask.getId().getValue(), savedTask.getTaskNo().getValue(), savedTask.getVersion());

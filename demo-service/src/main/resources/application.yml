@@ -1,3 +1,17 @@
+# ==============================================================================
+# demo-service 主配置檔 (共用基礎設定與單一子模組 Profile 切換入口)
+# ------------------------------------------------------------------------------
+# 子模組配置檔規約 (application-<module>.yml)，每次僅啟用單一設定檔：
+#   - demo     : application-demo.yml     (完整 Demo 綜合範例：ID / JPA / Kafka / RabbitMQ / Redis)
+#   - rabbitmq : application-rabbitmq.yml (RabbitMQ 子模組獨立測試：雙協議 AMQP 0.9.1 / 1.0 + Redis 分散式鎖)
+#   - redis    : application-redis.yml    (Redis 子模組獨立測試：分散式鎖 / 高併發秒殺 / 限流 / 冪等 / 熱點快取)
+#   - (後續擴充) kafka / blob / excel / pdf ...
+#
+# 切換方式：
+#   1. 直接修改下方 spring.profiles.active（一次填一個即可）
+#   2. 或透過啟動參數覆寫：-Dspring.profiles.active=rabbitmq
+# ==============================================================================
+
 server:
   port: 8080
   servlet:
@@ -15,18 +29,30 @@ spring:
   application:
     name: demo-service
 
+  # 一次僅啟用單一子模組設定檔（可切換：demo / rabbitmq / redis）
+  profiles:
+    active: rabbitmq
+
+  # 共用 JSON 反序列化容錯設定
   jackson:
     deserialization:
       fail-on-unknown-properties: false
 
-  # 1. H2 資料庫配置 (相容 MySQL 語法模式，支援零外部依賴本地快速啟動)
+  # 共用 Redis 連線設定 (對應本地 docker compose: local-redis, port 6379, --requirepass 0935)
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: "${REDIS_PASSWORD:0935}"
+      database: ${REDIS_DATABASE:0}
+
+  # 共用 H2 內嵌資料庫與 JPA 基礎設定 (確保切換至任一單一子模組設定檔皆可零外部 DB 啟動)
   datasource:
     url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=MySQL
     driver-class-name: org.h2.Driver
     username: sa
     password: ""
 
-  # 啟用 H2 Web Console (瀏覽器訪問 http://localhost:8080/h2-console)
   h2:
     console:
       enabled: true
@@ -34,7 +60,6 @@ spring:
       settings:
         web-allow-others: true
 
-  # 2. JPA / Hibernate 配置
   jpa:
     database-platform: org.hibernate.dialect.H2Dialect
     hibernate:
@@ -44,59 +69,17 @@ spring:
       hibernate:
         format_sql: true
 
-  # 3. Kafka 配置 (連線至本機或容器內的 Kafka Broker)
-  kafka:
-    bootstrap-servers: ${KAFKA_SERVERS:kafka:9092,localhost:9092}
-    producer:
-      key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
-      acks: all
-      retries: 3
-      properties:
-        spring.json.add.type.headers: true
-    consumer:
-      group-id: ${spring.application.name}-group
-      auto-offset-reset: earliest
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
-      properties:
-        spring.json.trusted.packages: "com.infra.*"
+# 共用 Redis SDK 配置 (blcpgt-infra-starter-redis：消費端分散式鎖 Watchdog 自動續期)
+blcpgt:
+  redis:
+    enabled: true
+    key-prefix: demo-service
+    lock:
+      enabled: true
+      default-wait-time: 3s
+      watchdog-timeout: 30s
 
-  # 4. RabbitMQ 配置 (連線至本機或容器內的 RabbitMQ Broker)
-  rabbitmq:
-    host: ${RABBITMQ_HOST:localhost}
-    port: ${RABBITMQ_PORT:5672}
-    username: ${RABBITMQ_USER:admin}
-    password: ${RABBITMQ_PASS:admin}
-
-# 5. 中台自定義基礎設施 Starter 外部化配置
-infra:
-  # 發號器配置
-  id:
-    snowflake:
-      auto-fingerprint: true # 啟用自適應 MAC + PID 節點特徵推算
-    sequence:
-      enabled: true          # 啟用資料庫悲觀排他鎖業務流水號
-      default-tenant-id: DEFAULT
-
-  # JPA 審計配置
-  jpa:
-    audit:
-      enabled: true          # 自動填充 createdAt, updatedAt, createdBy, updatedBy
-
-  # Kafka 領域事件廣播配置
-  kafka:
-    enabled: true            # 啟用 Kafka 領域事件與訊息發布
-    trace-enabled: true      # 自動透傳 MDC X-Trace-Id
-    max-retries: 3
-
-  # RabbitMQ 延遲死信配置
-  rabbitmq:
-    exchange: demo.delay.exchange
-    queue: demo.delay.queue
-    routing-key: demo.delay.routing.key
-
-# 6. SpringDoc OpenAPI 3 / Swagger UI 配置
+# SpringDoc OpenAPI 3 / Swagger UI 共用配置
 springdoc:
   api-docs:
     path: /v3/api-docs

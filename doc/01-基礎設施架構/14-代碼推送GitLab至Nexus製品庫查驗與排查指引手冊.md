@@ -8,7 +8,7 @@
 
 ### 1. 推送後 Nexus 上看得到嗎？
 **是的，只要 CI/CD 流水線順利通過，Nexus 上保證看得到。**  
-底層多模組架構（`core-module`）已配置完整的 GitLab CI/CD 流水線（[.gitlab-ci.yml](file:///d:/桌面/MonoRepository/infra-project/core-module/.gitlab-ci.yml)）。當您將代碼推送到 `dev` 分支時，會自動依序觸發編譯測試、代碼品質掃描與二進位製品自動部署。
+底層多模組架構（`core-module`）已配置完整的 GitLab CI/CD 流水線（[.gitlab-ci.yml](../../blcpgt-infra-sdk/.gitlab-ci.yml)）。當您將代碼推送到 `dev` 分支時，會自動依序觸發編譯測試、代碼品質掃描與二進位製品自動部署。
 
 ### 2. CI/CD 流水線執行全鏈路
 
@@ -275,5 +275,5 @@ com/infra/
    - 對應的 **CVE 編號** 與威脅描述。
    - 官方建議修復或升級的目標安全版本。
 3. **企業級 DevSecOps 改善建議**：
-   未來若企業內部有嚴格的資安合規（弱點掃描）稽核需求，只需在多模組根目錄的 [core-module/pom.xml](file:///d:/桌面/MonoRepository/infra-project/core-module/pom.xml) 或 [core-bom/pom.xml](file:///d:/桌面/MonoRepository/infra-project/core-module/core-bom/pom.xml) 中，透過 `<dependencyManagement>` 明確指定覆蓋升級該問題 Jar 包的最新穩定版號即可消除警示。
+   未來若企業內部有嚴格的資安合規（弱點掃描）稽核需求，只需在多模組根目錄的 [core-module/pom.xml](../../blcpgt-infra-sdk/pom.xml) 或 [core-bom/pom.xml](../../blcpgt-infra-sdk/blcpgt-infra-bom/pom.xml) 中，透過 `<dependencyManagement>` 明確指定覆蓋升級該問題 Jar 包的最新穩定版號即可消除警示。
 

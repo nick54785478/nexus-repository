@@ -1,6 +1,6 @@
 package com.infra.demo.infrastructure.persistence.task.entity;
 
-import com.infra.jpa.entity.BaseEntity;
+import com.blcpgt.sdk.jpa.infra.persistence.entity.BaseEntity;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.PrePersist;

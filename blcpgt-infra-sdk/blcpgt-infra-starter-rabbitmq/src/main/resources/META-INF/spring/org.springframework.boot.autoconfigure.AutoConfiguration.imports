@@ -1,0 +1,2 @@
+com.blcpgt.sdk.rabbitmq.config.RabbitMessageConverterAutoConfiguration
+com.blcpgt.sdk.rabbitmq.config.RabbitSdkAutoConfiguration

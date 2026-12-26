@@ -1,0 +1,152 @@
+### ============================================================================
+### Redis Sample REST API 手動驗證腳本 (IntelliJ HTTP Client)
+### 啟動前提：
+###   1. 本地 Redis 已啟動 (localhost:6379, password: 0935)
+###   2. demo-service 以 -Dspring.profiles.active=redis 啟動於 :8080
+### ============================================================================
+
+@baseUrl = http://localhost:8080/api/v1/redis-sample
+
+### 1. 查詢 Redis SDK 裝配與 Watchdog 配置狀態
+GET {{baseUrl}}/status
+X-Trace-Id: trace-redis-status-001
+
+### 2-1. 分散式鎖驗證 — Watchdog 自動續期模式 (leaseSeconds = 0)
+POST {{baseUrl}}/lock/execute
+Content-Type: application/json
+X-Trace-Id: trace-redis-lock-watchdog
+
+{
+  "lockKey": "order-1001",
+  "holdMillis": 500,
+  "waitSeconds": 3,
+  "fairLock": false,
+  "leaseSeconds": 0
+}
+
+### 2-2. 分散式鎖驗證 — 顯式固定租約模式 (leaseSeconds = 5，關閉 Watchdog)
+POST {{baseUrl}}/lock/execute
+Content-Type: application/json
+X-Trace-Id: trace-redis-lock-fixed
+
+{
+  "lockKey": "job-daily-sync",
+  "holdMillis": 300,
+  "waitSeconds": 2,
+  "fairLock": false,
+  "leaseSeconds": 5
+}
+
+### 2-3. 分散式鎖驗證 — 公平鎖模式 (先到先得 + Watchdog)
+POST {{baseUrl}}/lock/execute
+Content-Type: application/json
+X-Trace-Id: trace-redis-lock-fair
+
+{
+  "lockKey": "coupon-draw-01",
+  "holdMillis": 300,
+  "waitSeconds": 3,
+  "fairLock": true,
+  "leaseSeconds": 0
+}
+
+### 3-1. 高併發秒殺壓測 — 無鎖對照組 (useLock = false，可觀察超賣現象)
+POST {{baseUrl}}/concurrency/flash-sale
+Content-Type: application/json
+X-Trace-Id: trace-flash-sale-nolock
+
+{
+  "skuId": "SKU-NOLOCK-001",
+  "initialStock": 10,
+  "concurrentRequests": 30,
+  "useLock": false,
+  "fairLock": false
+}
+
+### 3-2. 高併發秒殺壓測 — 啟用分散式鎖 (useLock = true，嚴格零超賣)
+POST {{baseUrl}}/concurrency/flash-sale
+Content-Type: application/json
+X-Trace-Id: trace-flash-sale-locked
+
+{
+  "skuId": "SKU-LOCKED-001",
+  "initialStock": 10,
+  "concurrentRequests": 30,
+  "useLock": true,
+  "fairLock": false
+}
+
+### 3-3. 查詢 JPA 高併發秒殺壓測歷史紀錄表 (redis_flash_sale_record)
+GET {{baseUrl}}/concurrency/flash-sale/records
+
+### 4-1. 清空 JPA 限流測試紀錄表 (開始新一輪測試前)
+DELETE {{baseUrl}}/rate-limit/records
+
+### 4-2. 令牌桶限流 — 批次連發 5 次 (10 秒上限 3 次：預期 3 放行 / 2 攔截並全數落庫)
+POST {{baseUrl}}/rate-limit/check
+Content-Type: application/json
+X-Trace-Id: trace-ratelimit-batch-001
+
+{
+  "resourceKey": "sms:0912345678",
+  "maxPermits": 3,
+  "windowSeconds": 10,
+  "attempts": 5,
+  "throwOnLimit": false
+}
+
+### 4-3. 令牌桶限流 — 單次請求驗證 (連續點按超過 maxPermits 將回傳 HTTP 429 並寫入 REJECTED 紀錄)
+POST {{baseUrl}}/rate-limit/check
+Content-Type: application/json
+X-Trace-Id: trace-ratelimit-single-001
+
+{
+  "resourceKey": "api:checkout",
+  "maxPermits": 2,
+  "windowSeconds": 15,
+  "attempts": 1,
+  "throwOnLimit": true
+}
+
+### 4-4. 查詢 JPA 限流紀錄表 (redis_rate_limit_record，可選 resourceKey 篩選)
+GET {{baseUrl}}/rate-limit/records?resourceKey=sms:0912345678
+
+### 4-5. 查詢全部 JPA 限流紀錄表 (最近 50 筆)
+GET {{baseUrl}}/rate-limit/records
+
+### 5-1. 冪等防重送 — 首次送出 (預期 accepted = true)
+POST {{baseUrl}}/idempotency/submit
+Content-Type: application/json
+X-Trace-Id: trace-idem-001
+
+{
+  "requestId": "REQ-ORDER-20261226-001",
+  "ttlSeconds": 60,
+  "simulateFailure": false
+}
+
+### 5-2. 冪等防重送 — 相同 requestId 重送 (預期 duplicate = true 遭攔截)
+POST {{baseUrl}}/idempotency/submit
+Content-Type: application/json
+X-Trace-Id: trace-idem-002
+
+{
+  "requestId": "REQ-ORDER-20261226-001",
+  "ttlSeconds": 60,
+  "simulateFailure": false
+}
+
+### 5-3. 冪等防重送 — 模擬失敗釋放冪等鍵 (預期 releasedOnFailure = true，後續同 ID 可重試)
+POST {{baseUrl}}/idempotency/submit
+Content-Type: application/json
+X-Trace-Id: trace-idem-003
+
+{
+  "requestId": "REQ-ORDER-RETRY-001",
+  "ttlSeconds": 60,
+  "simulateFailure": true
+}
+
+### 6. 熱點商品單飛防擊穿快取 (首次 loadedFromDb = true，二次 loadedFromDb = false)
+GET {{baseUrl}}/cache/hot-item/ITEM-HOT-001
+X-Trace-Id: trace-hot-item-001

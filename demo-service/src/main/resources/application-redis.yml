@@ -1,0 +1,58 @@
+# ==============================================================================
+# Redis 子模組獨立測試配置 (Profile: redis)
+# 對應套件：com.infra.redis
+# 涵蓋範圍：專注驗證 blcpgt-infra-starter-redis 分散式鎖 (Watchdog / 公平鎖 / 固定租約)、
+#           高併發秒殺扣庫存、分散式令牌桶限流、冪等防重與熱點快取防擊穿
+# ==============================================================================
+
+spring:
+  # 1. Redis 連線配置 (對應本地 docker compose: local-redis, 6379, --requirepass 0935)
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: "${REDIS_PASSWORD:0935}"
+      database: ${REDIS_DATABASE:0}
+
+  # 2. 獨立測試 Redis 時停用 Kafka / RabbitMQ 監聽自動啟動，確保僅起本機 Redis 即可零錯誤啟動
+  kafka:
+    listener:
+      auto-startup: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false
+      direct:
+        auto-startup: false
+
+# 3. Redis SDK 外部化配置 (blcpgt-infra-starter-redis)
+blcpgt:
+  redis:
+    enabled: true
+    key-prefix: demo-service
+    cache:
+      enabled: true
+      default-ttl: 10m
+      ttl-jitter-percent: 10   # 防快取雪崩 (0% ~ +10% 隨機抖動)
+      cache-null-values: true  # 防快取穿透 (空值短快取)
+      null-value-ttl: 30s
+    lock:
+      enabled: true
+      default-wait-time: 3s
+      watchdog-timeout: 30s    # Redisson Watchdog 自動續期基準超時
+    idempotency:
+      enabled: true
+      default-ttl: 24h
+    rate-limiter:
+      enabled: true
+
+# 4. Redis Sample 業務展示預設參數 (對應 com.infra.redis.config.RedisSampleProperties)
+redis:
+  sample:
+    default-lock-wait-seconds: 3
+    default-flash-sale-stock: 10
+    max-concurrent-requests: 200
+    default-rate-limit-permits: 3
+    default-rate-limit-window-seconds: 10
+    default-idempotency-ttl-seconds: 60
+    hot-item-cache-ttl-seconds: 60

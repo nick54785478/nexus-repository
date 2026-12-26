@@ -3,7 +3,7 @@
           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 http://maven.apache.org/xsd/settings-1.0.0.xsd">
 
-    <!-- 1. 私庫認證配置：配置 ci-deployer 帳號密碼 (對應 pom.xml 的 repository id 與 mirror id) -->
+    <!-- 1. 私庫認證配置：配置 ci-deployer 帳號密碼 (對應 pom.xml 的 repository id) -->
     <servers>
         <server>
             <id>infra-nexus-public</id>
@@ -17,7 +17,14 @@
         </server>
     </servers>
 
-    <!-- 2. 全域鏡像導向本機 Nexus maven-public 統一虛擬聚合端點 (Port 8081) -->
+    <!--
+        2. 不再使用 <mirrorOf>*</mirrorOf> 強制攔截 Maven Central：
+           先前配置 <mirrorOf>*</mirrorOf> 會將所有官方依賴（例如 spring-boot-starter-parent:4.2.0）
+           強制導向本機 Nexus (localhost:8081)；當本機 Nexus 未啟動時，IntelliJ Maven Sync 會直接報 Connection refused。
+           移除全域攔截後：
+             - 官方依賴直接從 Maven Central 與本地 ~/.m2 解析；
+             - 私有 SDK (com.blcpgt.sdk:*) 依序從本地 ~/.m2 或本機 Nexus (infra-nexus-public) 解析。
+           若團隊環境嚴格要求離線全走內網 Nexus 代理，請確認 localhost:8081 已啟動後再取消下方註解：
     <mirrors>
         <mirror>
             <id>infra-nexus-public</id>
@@ -26,8 +33,9 @@
             <url>http://localhost:8081/repository/maven-public/</url>
         </mirror>
     </mirrors>
+    -->
 
-    <!-- 3. 預設啟用 Snapshot 快照版下載支援 -->
+    <!-- 3. 預設啟用 Nexus 私庫與 Snapshot 快照版下載支援 -->
     <profiles>
         <profile>
             <id>nexus-profile</id>
@@ -43,7 +51,7 @@
                     </releases>
                     <snapshots>
                         <enabled>true</enabled>
-                        <updatePolicy>always</updatePolicy>
+                        <updatePolicy>daily</updatePolicy>
                     </snapshots>
                 </repository>
             </repositories>

@@ -7,7 +7,7 @@ import java.util.Objects;
  * 任務業務連續單號值物件 (Task Number Value Object)
  * <p>
  * <b>【架構定位】</b><br>
- * 遵循 DDD 實質物件規範，封裝由 {@code SequenceGeneratorPort} 產生的單調連續業務單號（例如：{@code TSK-20261129-000001}）。
+ * 遵循 DDD 實質物件規範，封裝由 {@code SequenceGenerator} 產生的單調連續業務單號（例如：{@code TSK-20261129-000001}）。
  * </p>
  *
  * @author Infra Architecture Team

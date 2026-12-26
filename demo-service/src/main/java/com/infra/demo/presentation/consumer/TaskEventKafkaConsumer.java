@@ -1,105 +1,157 @@
 package com.infra.demo.presentation.consumer;
 
+import com.blcpgt.sdk.core.constant.TraceConstants;
+import com.blcpgt.sdk.kafka.application.contract.EventMessage;
+import com.blcpgt.sdk.kafka.iface.BaseEventHandler;
+import com.blcpgt.sdk.redis.application.exception.LockAcquisitionException;
+import com.blcpgt.sdk.redis.application.port.DistributedLockOperator;
 import com.infra.demo.application.port.in.CompleteTaskUseCase;
 import com.infra.demo.application.port.in.command.CompleteTaskCommand;
 import com.infra.demo.domain.task.event.TaskCreatedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.ObjectMapper;
 
-import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 /**
- * 任務事件 Kafka 消費端驅動配接器 (Task Event Kafka Consumer - Inbound Adapter)
+ * 任務事件消費端驅動配接器 (Task Event Consumer / EventHandler - Inbound Adapter)
  * <p>
- * <b>【六角架構與 CQRS 架構定位】</b><br>
- * 位於表現層 ({@code presentation/consumer/})，作為驅動端配接器 (Inbound Adapter)。<br>
- * 負責監聽 Kafka 主題 {@code task-events}，消費由 {@code TaskController.createTask} 發布之 {@link TaskCreatedEvent} 領域事件，
- * 並呼叫應用層 CQRS 寫入端用例 ({@link CompleteTaskUseCase}) 完成任務生命週期的「最後一哩路」。
+ * <b>【六角架構與零樣板設計】</b><br>
+ * 位於表現層 ({@code presentation/consumer/})，直接繼承 {@link BaseEventHandler}{@code <TaskCreatedEvent>}。<br>
+ * Kafka 主題監聽（{@code @KafkaListener} + SpEL 動態綁定）、JSON 反序列化為 {@link EventMessage}{@code <TaskCreatedEvent>}、
+ * MDC {@code traceId} 還原與清理、冪等擴充預留均由父類自動處理；
+ * 本類僅需宣告 {@link #getTopic()} 並專注實作 {@link #handle(EventMessage)} 呼叫應用層 CQRS 用例 ({@link CompleteTaskUseCase})。
  * </p>
  * <p>
- * <b>【全鏈路追蹤 (Distributed Tracing)】</b><br>
- * 自動自 Kafka 訊息標頭 {@code X-Trace-Id} 提取全鏈路追蹤識別碼並注入當前執行緒之 {@link MDC}，
- * 確保事件驅動架構下跨進程的可觀測性。
+ * <b>【Redis 分散式鎖保護 (Watchdog 自動續期)】</b><br>
+ * 消費時透過 {@link DistributedLockOperator} 針對單一任務主鍵 ({@code kafka:task-created:<taskId>}) 取得分散式互斥鎖，
+ * 防止多實例併發消費或重平衡重複投遞造成同一筆任務狀態流轉競爭；採 Redisson Watchdog 自動續期模式，
+ * 並在搶鎖逾時時拋出 {@link LockAcquisitionException} 交由 Spring Kafka 重試與 DLT 機制處理，避免訊息靜默遺失。
  * </p>
  * <p>
  * <b>【死信佇列 (DLQ / DLT) 支援】</b><br>
- * 當消費失敗並達重試上限後，由 {@code KafkaConsumerConfig} 之 {@link org.springframework.kafka.listener.DeadLetterPublishingRecoverer}
- * 自動導流至 {@code task-events.DLT}，並由 {@link #onTaskCreatedDlt(Object, String, String)} 進行安全監控與告警記錄。
+ * 當消費失敗並達重試上限後，由 {@code KafkaConsumerConfig} 之死信發布恢復器
+ * 自動導流至 {@code task-events.DLT}，並由 {@link #onTaskCreatedDlt(String, String, String)} 進行安全監控與告警記錄。
  * </p>
  *
  * @author Infra Architecture Team
  * @since 1.0.0
  */
 @Component
-public class TaskEventKafkaConsumer {
+public class TaskEventKafkaConsumer extends BaseEventHandler<TaskCreatedEvent> {
 
     private static final Logger log = LoggerFactory.getLogger(TaskEventKafkaConsumer.class);
 
-    private final CompleteTaskUseCase completeTaskUseCase;
+    /**
+     * 任務消費鎖鍵前綴（SDK 會自動補上 {@code <key-prefix>:lock:} 命名空間）
+     */
+    private static final String LOCK_KEY_PREFIX = "kafka:task-created:";
 
-    public TaskEventKafkaConsumer(CompleteTaskUseCase completeTaskUseCase) {
+    /**
+     * 搶鎖最長等待時間
+     */
+    private static final Duration LOCK_WAIT_TIME = Duration.ofSeconds(3);
+
+    private final CompleteTaskUseCase completeTaskUseCase;
+    private final DistributedLockOperator distributedLockOperator;
+    private final String taskEventsTopic;
+
+    /**
+     * 建構任務事件 Kafka 消費端
+     *
+     * @param completeTaskUseCase     任務完成應用層用例
+     * @param objectMapper            Jackson 3 物件對應器（交由父類進行 JSON 反序列化）
+     * @param distributedLockOperator Redis 分散式鎖操作介面（Redisson Watchdog 實作）
+     * @param taskEventsTopic         監聽之 Kafka 主題名稱
+     */
+    public TaskEventKafkaConsumer(
+            CompleteTaskUseCase completeTaskUseCase,
+            ObjectMapper objectMapper,
+            DistributedLockOperator distributedLockOperator,
+            @Value("${demo.kafka.topics.task-events:task-events}") String taskEventsTopic) {
+        super(objectMapper);
         this.completeTaskUseCase = completeTaskUseCase;
+        this.distributedLockOperator = distributedLockOperator;
+        this.taskEventsTopic = taskEventsTopic;
     }
 
     /**
-     * 監聽並消費任務建立領域事件
+     * 宣告本消費端訂閱的 Kafka 主題（來源於 {@code demo.kafka.topics.task-events}，由父類 {@link BaseEventHandler} 透過 SpEL 綁定監聽）
      *
-     * @param event        任務建立領域事件載荷
-     * @param traceIdBytes 來自 Kafka 標頭之分散式追蹤碼 (X-Trace-Id)
+     * @return 目標主題名稱
      */
-    @KafkaListener(
-            topics = "task-events",
-            groupId = "${spring.kafka.consumer.group-id:demo-service-group}"
-    )
-    public void onTaskCreated(@Payload TaskCreatedEvent event,
-                              @Header(name = "X-Trace-Id", required = false) byte[] traceIdBytes) {
-        String traceId = traceIdBytes != null ? new String(traceIdBytes, StandardCharsets.UTF_8) : null;
-        if (traceId != null && !traceId.isBlank()) {
-            MDC.put("traceId", traceId);
-        }
+    @Override
+    public String getTopic() {
+        return taskEventsTopic;
+    }
+
+    /**
+     * 核心業務處理實作：先透過 {@link DistributedLockOperator} 鎖定目標任務，再推進任務生命週期 (PENDING -> COMPLETED)
+     *
+     * @param message 包含事件中繼資料與 {@link TaskCreatedEvent} 載荷的標準事件封裝
+     * @throws LockAcquisitionException 當相同任務正由其他節點處理且超過等待時間仍無法取得鎖時拋出
+     */
+    @Override
+    protected void handle(EventMessage<TaskCreatedEvent> message) {
+        TaskCreatedEvent event = message.payload();
+        String lockKey = buildLockKey(event);
+        String traceId = MDC.get(TraceConstants.MDC_TRACE_ID_KEY);
 
         try {
-            log.info("[Kafka-Consumer] 📥 成功接收到任務建立領域事件: TaskId=[{}], TaskNo=[{}], Title=[{}], TraceId=[{}]",
-                    event.getTaskId(), event.getTaskNo(), event.getTitle(), traceId);
+            distributedLockOperator.executeWithLock(lockKey, LOCK_WAIT_TIME, () -> {
+                log.info("[Kafka-Consumer] 📥 成功取得分散式鎖 [{}] 並接收到任務建立事件: EventId=[{}], EventType=[{}], TargetId=[{}], TaskId=[{}], TaskNo=[{}], Title=[{}], OccurredAt=[{}], TraceId=[{}]",
+                        lockKey, message.eventId(), message.eventType(), message.targetId(),
+                        event.getTaskId(), event.getTaskNo(), event.getTitle(),
+                        message.occurredAt(), traceId);
 
-            // 呼叫 CQRS Command 寫入模型：推進任務生命週期 (PENDING -> PROCESSING -> COMPLETED)
-            CompleteTaskCommand command = new CompleteTaskCommand(event.getTaskId());
-            completeTaskUseCase.complete(command);
+                CompleteTaskCommand command = new CompleteTaskCommand(event.getTaskId());
+                completeTaskUseCase.complete(command);
 
-            log.info("[Kafka-Consumer] ✅ 任務已由 Kafka 非同步消費並完成生命週期狀態流轉！TaskId=[{}]", event.getTaskId());
-        } catch (Exception ex) {
-            log.error("[Kafka-Consumer] ❌ 處理任務領域事件失敗: TaskId=[{}], 原因: {}",
-                    event.getTaskId(), ex.getMessage());
+                log.info("[Kafka-Consumer] ✅ 任務已由 Kafka 非同步消費並完成生命週期狀態流轉！LockKey=[{}], EventId=[{}], TaskId=[{}]",
+                        lockKey, message.eventId(), event.getTaskId());
+            });
+        } catch (LockAcquisitionException ex) {
+            log.warn("[Kafka-Consumer] 🔒 取得分散式鎖逾時，放棄本次消費並交由 Kafka 重試機制處理: LockKey=[{}], EventId=[{}], TaskId=[{}], TraceId=[{}]",
+                    lockKey, message.eventId(), event.getTaskId(), traceId);
             throw ex;
-        } finally {
-            MDC.remove("traceId");
         }
     }
 
     /**
      * 監聽並記錄死信佇列 (DLQ) 訊息
-     * <p>
-     * 當重試次數耗盡時，訊息由 {@link org.springframework.kafka.listener.DeadLetterPublishingRecoverer}
-     * 自動轉發至此死信主題 (task-events.DLT)，避免阻塞正常消費佇列，並記錄告警以供運維追蹤排查。
-     * </p>
      *
-     * @param payload          死信訊息載荷
+     * @param payload          死信 JSON 訊息載荷
      * @param originalTopic    原始主題
      * @param exceptionMessage 失敗異常訊息
      */
     @KafkaListener(
-            topics = "task-events.DLT",
+            topics = "${demo.kafka.topics.task-events-dlt:task-events.DLT}",
             groupId = "${spring.kafka.consumer.group-id:demo-service-group}-dlt"
     )
-    public void onTaskCreatedDlt(@Payload Object payload,
+    public void onTaskCreatedDlt(@Payload String payload,
                                  @Header(name = "kafka_original-topic", required = false) String originalTopic,
                                  @Header(name = "kafka_exception-message", required = false) String exceptionMessage) {
         log.warn("[Kafka-DLQ] 🚨 接收到死信佇列訊息！原始主題=[{}], 異常原因=[{}], 訊息載荷=[{}]",
                 originalTopic, exceptionMessage, payload);
+    }
+
+    /**
+     * 組裝任務事件專屬之分散式鎖業務鍵名
+     *
+     * @param event 任務建立領域事件
+     * @return 鎖鍵名（例如 {@code kafka:task-created:1001}）
+     */
+    private String buildLockKey(TaskCreatedEvent event) {
+        String target = (event != null && event.getTaskId() != null)
+                ? String.valueOf(event.getTaskId())
+                : "unknown";
+        return LOCK_KEY_PREFIX + target;
     }
 }

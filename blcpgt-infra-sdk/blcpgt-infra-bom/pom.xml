@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.blcpgt.sdk</groupId>
+        <artifactId>blcpgt-infra-sdk</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>blcpgt-infra-bom</artifactId>
+    <packaging>pom</packaging>
+
+    <name>blcpgt-infra-bom</name>
+    <description>Infrastructure SDK Bill of Materials (BOM) for Downstream Microservices</description>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- 共用核心基座 (Pure Java) -->
+            <dependency>
+                <groupId>com.blcpgt.sdk</groupId>
+                <artifactId>blcpgt-infra-core</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- JPA 切片 (自動審計、BaseEntity、BaseRepository，回歸原生 AuditorAware) -->
+            <dependency>
+                <groupId>com.blcpgt.sdk</groupId>
+                <artifactId>blcpgt-infra-starter-jpa</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Kafka 切片 (內含 DomainEventPublisherPort / MessagePublisherPort) -->
+            <dependency>
+                <groupId>com.blcpgt.sdk</groupId>
+                <artifactId>blcpgt-infra-starter-kafka</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- RabbitMQ 切片 (獨立內含 DelayQueuePublisherPort / DelayTaskEnvelope) -->
+            <dependency>
+                <groupId>com.blcpgt.sdk</groupId>
+                <artifactId>blcpgt-infra-starter-rabbitmq</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- ID 與流水號發號切片 (獨立內含 IdGenerator / SequenceGenerator) -->
+            <dependency>
+                <groupId>com.blcpgt.sdk</groupId>
+                <artifactId>blcpgt-infra-starter-id</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Web MVC 橫切能力切片 (HTTP TraceIdFilter 與統一 GlobalExceptionHandler) -->
+            <dependency>
+                <groupId>com.blcpgt.sdk</groupId>
+                <artifactId>blcpgt-infra-starter-web</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- Redis 獨立切片 (Redisson 4.x 分散式鎖/限流 + Jackson 3 純 JSON 快取/冪等) -->
+            <dependency>
+                <groupId>com.blcpgt.sdk</groupId>
+                <artifactId>blcpgt-infra-starter-redis</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+</project>

@@ -1,0 +1,80 @@
+# ==============================================================================
+# Demo 綜合業務範例配置 (Profile: demo)
+# 對應套件：com.infra.demo
+# 涵蓋範圍：分散式發號器 (ID)、JPA 審計、Kafka EDA、RabbitMQ 與 Redis 分散式鎖完整展示
+# ==============================================================================
+
+spring:
+  # 1. Kafka 配置 (由 KafkaMessagePublisher 統一透過 Jackson 序列化為 JSON 字串投遞，採 StringSerializer/StringDeserializer 零類別耦合)
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:kafka:9092,localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      retries: 3
+    consumer:
+      group-id: ${spring.application.name}-group
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+
+  # 2. RabbitMQ Broker 連線配置
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:admin}
+    password: ${RABBITMQ_PASS:admin}
+
+  # 3. Redis 連線配置 (對應本地 docker compose: local-redis, 6379, --requirepass 0935)
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: "${REDIS_PASSWORD:0935}"
+      database: ${REDIS_DATABASE:0}
+
+# 3. 個人基礎設施 SDK 外部化配置
+blcpgt:
+  # 發號器配置 (blcpgt-infra-starter-id)
+  id:
+    snowflake:
+      auto-fingerprint: true # 啟用自適應 MAC + PID 節點特徵推算
+    sequence:
+      enabled: true          # 啟用資料庫悲觀排他鎖業務流水號
+      default-tenant-id: DEFAULT
+
+  # JPA 審計配置 (blcpgt-infra-starter-jpa)
+  jpa:
+    audit:
+      enabled: true          # 自動填充 createdAt, updatedAt, createdBy, updatedBy
+
+  # Kafka 領域事件廣播配置 (blcpgt-infra-starter-kafka)
+  kafka:
+    enabled: true            # 啟用 Kafka 領域事件與訊息發布
+    trace-enabled: true      # 自動透傳 MDC X-Trace-Id
+    max-retries: 3
+
+  # RabbitMQ 延遲死信配置 (blcpgt-infra-starter-rabbitmq)
+  rabbitmq:
+    enabled: true
+    protocol: amqp-0-9-1
+    dead-letter-exchange: dlx.direct
+    dead-letter-queue: dlx.queue
+    plugin-mode: false
+
+  # Redis 分散式鎖與快取配置 (blcpgt-infra-starter-redis)
+  redis:
+    enabled: true
+    key-prefix: demo-service
+    lock:
+      enabled: true
+      default-wait-time: 3s
+      watchdog-timeout: 30s
+
+# 4. Demo 業務微服務自訂 Kafka 主題配置 (由下游微服務自行管理)
+demo:
+  kafka:
+    topics:
+      task-events: task-events
+      task-events-dlt: task-events.DLT
