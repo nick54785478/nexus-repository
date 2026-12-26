@@ -11,6 +11,7 @@ import org.slf4j.MDC;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -35,6 +36,7 @@ import java.util.Map;
  * @since 1.0.0
  */
 @Component
+@ConditionalOnProperty(prefix = "blcpgt.redis", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class RabbitDelayTestConsumer {
 
     private static final Logger log = LoggerFactory.getLogger(RabbitDelayTestConsumer.class);

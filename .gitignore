@@ -30,5 +30,8 @@ replay_pid*
 .DS_Store
 Thumbs.db
 
-# Exclude Agent runtime logs and internal memory
-.agents/
+# Exclude Agent runtime logs and temporary state, while tracking reusable workspace rules & skills
+.agents/*
+!.agents/AGENTS.md
+!.agents/skills/
+!.agents/skills/**

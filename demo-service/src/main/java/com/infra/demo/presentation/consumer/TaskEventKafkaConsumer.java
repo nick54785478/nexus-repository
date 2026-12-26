@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.Payload;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -45,6 +46,7 @@ import java.time.Duration;
  * @since 1.0.0
  */
 @Component
+@ConditionalOnProperty(prefix = "blcpgt.redis", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class TaskEventKafkaConsumer extends BaseEventHandler<TaskCreatedEvent> {
 
     private static final Logger log = LoggerFactory.getLogger(TaskEventKafkaConsumer.class);

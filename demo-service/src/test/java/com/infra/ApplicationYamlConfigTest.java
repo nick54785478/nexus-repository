@@ -36,6 +36,7 @@ class ApplicationYamlConfigTest {
         List<PropertySource<?>> demoSources = loader.load("demo", new ClassPathResource("application-demo.yml"));
         List<PropertySource<?>> rabbitSources = loader.load("rabbitmq", new ClassPathResource("application-rabbitmq.yml"));
         List<PropertySource<?>> redisSources = loader.load("redis", new ClassPathResource("application-redis.yml"));
+        List<PropertySource<?>> s3BlobSources = loader.load("s3blob", new ClassPathResource("application-s3blob.yml"));
 
         assertThat(mainSources).hasSize(1);
         assertThat(String.valueOf(mainSources.getFirst().getProperty("spring.profiles.active")))
@@ -69,5 +70,14 @@ class ApplicationYamlConfigTest {
         assertThat(redisSources.getFirst().getProperty("spring.rabbitmq.listener.simple.auto-startup")).isEqualTo(false);
         assertThat(redisSources.getFirst().getProperty("blcpgt.redis.enabled")).isEqualTo(true);
         assertThat(redisSources.getFirst().getProperty("redis.sample.default-flash-sale-stock")).isEqualTo(10);
+
+        assertThat(s3BlobSources).hasSize(1);
+        assertThat(s3BlobSources.getFirst().getProperty("spring.kafka.listener.auto-startup")).isEqualTo(false);
+        assertThat(s3BlobSources.getFirst().getProperty("spring.rabbitmq.listener.simple.auto-startup")).isEqualTo(false);
+        assertThat(s3BlobSources.getFirst().getProperty("blcpgt.s3blob.enabled")).isEqualTo(true);
+        assertThat(s3BlobSources.getFirst().getProperty("blcpgt.s3blob.access-key")).isEqualTo("${S3_ACCESS_KEY:rustfsadmin}");
+        assertThat(s3BlobSources.getFirst().getProperty("blcpgt.s3blob.secret-key")).isEqualTo("${S3_SECRET_KEY:rustfssecret123}");
+        assertThat(s3BlobSources.getFirst().getProperty("blcpgt.s3blob.auto-create-bucket")).isEqualTo(true);
+        assertThat(s3BlobSources.getFirst().getProperty("blcpgt.s3blob.checksum-when-required")).isEqualTo(true);
     }
 }

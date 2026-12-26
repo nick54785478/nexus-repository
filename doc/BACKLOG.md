@@ -13,7 +13,7 @@
 | **P1** | **Redis 獨立切片（Redisson 4.x 路線 B）**<br>(`blcpgt-infra-starter-redis`) | `com.blcpgt.sdk:blcpgt-infra-starter-redis` | Redisson 4.x（`DistributedLockOperator` Watchdog 鎖 + `RateLimiter` 令牌桶）結合 `StringRedisTemplate` + Jackson 3（`CacheOperator` + `IdempotencyStore`），嚴守除 `core` 外零其餘子模組耦合 | 已完成 |
 | **P2** | **通用 AMQP 1.0 獨立切片**<br>(`blcpgt-infra-starter-amqp`) | `com.blcpgt.sdk:blcpgt-infra-starter-amqp` | Spring Boot 4.2 `spring-boot-starter-amqp`（`spring-amqp-client` + `qpid-protonj2`），不限於 RabbitMQ，支援跨 Broker 通用 AMQP 1.0 介接 | 規劃中 |
 | **P3** | **跨 MQ 事件契約抽離與消費冪等套件** | `blcpgt-infra-core` / 獨立冪等擴充 | 評估將無技術耦合之 `EventMessage` 與冪等介面抽離共用，並提供 Redis / DB 預設冪等去重實作 | 規劃中 |
-| **P4** | **物件儲存獨立切片**<br>(`blcpgt-infra-starter-blob`) | `com.blcpgt.sdk:blcpgt-infra-starter-blob` | S3 API / MinIO / 阿里雲 OSS / Azure Blob / Local 多引擎適配與 Presigned URL | 規劃中 |
+| **P4** | **S3 協議中立物件儲存獨立切片**<br>(`blcpgt-infra-starter-s3blob`) | `com.blcpgt.sdk:blcpgt-infra-starter-s3blob` | AWS SDK v2 (`2.61.4`, `s3` + `apache5-client`) S3 協議中立引擎（AWS S3 / MinIO / RustFS / Ceph / R2 / OSS 無痛切換）、大檔自動 Multipart、內外網分離 Presigned URL | 已完成 |
 | **P5** | **Excel 串流讀寫獨立切片**<br>(`blcpgt-infra-starter-excel`) | `com.blcpgt.sdk:blcpgt-infra-starter-excel` | EasyExcel / SAX 低記憶體串流匯入匯出、動態表頭與逐行校驗 SPI | 規劃中 |
 | **P6** | **PDF 文件生成獨立切片**<br>(`blcpgt-infra-starter-pdf`) | `com.blcpgt.sdk:blcpgt-infra-starter-pdf` | OpenHTMLtoPDF / PDFBox、HTML 模板渲染、中文字型快取與水印／簽章後處理 SPI | 規劃中 |
 
@@ -62,12 +62,14 @@
 
 ---
 
-### P4：`blcpgt-infra-starter-blob`（物件儲存獨立切片）
-- **核心痛點**：解除微服務對特定雲端儲存廠商 SDK 的強耦合，統一大檔案分塊上傳、下載與預簽名網址（Presigned URL）操作。
+### P4：`blcpgt-infra-starter-s3blob`（S3 協議中立物件儲存獨立切片 — 已完成）
+- **完整設計規格書**：[blcpgt-infra-starter-s3blob-架構與規格設計手冊.md](./03-子模組設計/s3blob/blcpgt-infra-starter-s3blob-架構與規格設計手冊.md)
+- **核心痛點**：以標準 S3 協議（AWS SDK for Java v2）解除微服務對特定雲端或自架儲存廠商 SDK 的強耦合，只改 YAML 配置即可無痛切換 AWS S3 / MinIO / RustFS / Ceph RGW / Cloudflare R2 / 阿里雲 OSS（S3 模式），並統一大檔案自動分片上傳、串流下載與內外網分離預簽名網址（Presigned URL）。
 - **預計精簡六角形結構**：
-  - `application/port/`：`BlobStorageClient`（`upload` / `download` / `delete` / `getPresignedUrl`）、`BlobKeyNamingStrategy`（路徑命名策略 SPI）。
-  - `application/contract/`：`UploadBlobCommand`、`BlobObjectMetadata`。
-  - `infra/adapter/`：`S3BlobStorageClient`（相容 AWS S3 / MinIO / 阿里雲 OSS）、`LocalBlobStorageClient`（本機開發測試降級實作）。
+  - `application/port/`：`BlobStorageOperator`（CRUD / 串流 / 分片 / 批次刪除 / 複製 / 列舉）、`BlobPresignOperator`（直傳／下載預簽名）、`BlobKeyNamingStrategy`（命名策略 SPI）。
+  - `application/contract/`：`UploadBlobCommand`、`BlobObjectMetadata`、`BlobObjectSummary`、`BlobObjectStream`、`PresignedBlobUrl`。
+  - `infra/support/`：`BlobKeySanitizer`（防 `../` 路徑穿越與 `key-prefix` 隔離）、`DateUuidBlobKeyNamingStrategy`。
+  - `infra/adapter/`：`S3BlobStorageOperatorImpl`、`S3BlobPresignOperatorImpl`（獨立 `public-endpoint` `S3Presigner`）。
 
 ---
 

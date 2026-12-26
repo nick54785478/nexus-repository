@@ -5,7 +5,8 @@
 #   - demo     : application-demo.yml     (完整 Demo 綜合範例：ID / JPA / Kafka / RabbitMQ / Redis)
 #   - rabbitmq : application-rabbitmq.yml (RabbitMQ 子模組獨立測試：雙協議 AMQP 0.9.1 / 1.0 + Redis 分散式鎖)
 #   - redis    : application-redis.yml    (Redis 子模組獨立測試：分散式鎖 / 高併發秒殺 / 限流 / 冪等 / 熱點快取)
-#   - (後續擴充) kafka / blob / excel / pdf ...
+#   - s3blob   : application-s3blob.yml   (S3Blob 子模組獨立測試：S3 協議上傳 / 分片 / 串流下載 / 複製 / 批次刪除 / 預簽名直傳)
+#   - (後續擴充) kafka / amqp / excel / pdf ...
 #
 # 切換方式：
 #   1. 直接修改下方 spring.profiles.active（一次填一個即可）
@@ -29,9 +30,9 @@ spring:
   application:
     name: demo-service
 
-  # 一次僅啟用單一子模組設定檔（可切換：demo / rabbitmq / redis）
+  # 一次僅啟用單一子模組設定檔（可切換：demo / rabbitmq / redis / s3blob）
   profiles:
-    active: redis
+    active: s3blob
 
   # 共用 JSON 反序列化容錯設定
   jackson:
@@ -69,7 +70,7 @@ spring:
       hibernate:
         format_sql: true
 
-# 共用 Redis SDK 配置 (blcpgt-infra-starter-redis：消費端分散式鎖 Watchdog 自動續期)
+# 共用 Redis / S3Blob SDK 基礎配置
 blcpgt:
   redis:
     enabled: true
@@ -78,6 +79,19 @@ blcpgt:
       enabled: true
       default-wait-time: 3s
       watchdog-timeout: 30s
+  s3blob:
+    enabled: true
+    default-bucket: demo-bucket
+    key-prefix: demo-service
+    auto-create-bucket: false
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:http://localhost:9000}
+    region: ${S3_REGION:us-east-1}
+    access-key: "${S3_ACCESS_KEY:rustfsadmin}"
+    secret-key: "${S3_SECRET_KEY:rustfssecret123}"
+    path-style-access: true
+    chunked-encoding-enabled: false
+    checksum-when-required: true
 
 # SpringDoc OpenAPI 3 / Swagger UI 共用配置
 springdoc:

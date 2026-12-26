@@ -17,6 +17,7 @@ import com.infra.redis.application.port.out.RedisSampleGatewayPort;
 import com.infra.redis.application.port.out.RedisSampleRecordRepositoryPort;
 import com.infra.redis.config.RedisSampleConfig;
 import com.infra.redis.config.RedisSampleProperties;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +43,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * @since 1.0.0
  */
 @Service
+@ConditionalOnProperty(prefix = "blcpgt.redis", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class RedisSampleQueryService implements
         GetHotItemUseCase,
         ListRateLimitRecordsUseCase,

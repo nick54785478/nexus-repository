@@ -44,6 +44,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -62,6 +63,7 @@ import java.util.List;
 @Tag(name = "5. Redis Sample 獨立測試範例 (com.infra.redis)", description = "獨立驗證 blcpgt-infra-starter-redis 分散式鎖 (Watchdog/公平鎖)、高併發秒殺扣庫存、分散式令牌桶限流、冪等防重與熱點快取防擊穿")
 @RestController
 @RequestMapping("/api/v1/redis-sample")
+@ConditionalOnProperty(prefix = "blcpgt.redis", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class RedisSampleController {
 
     private final ExecuteDistributedLockUseCase executeDistributedLockUseCase;

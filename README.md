@@ -16,19 +16,20 @@
 | **下游微服務接入指南** | [15-下游微服務引入Nexus私庫依賴與配置實踐手冊.md](./doc/02-後續開發設計/15-下游微服務引入Nexus私庫依賴與配置實踐手冊.md) | `~/.m2/settings.xml`、`blcpgt-infra-bom` 宣告與防 401 認證指引 |
 | **CI/CD 發布與查驗** | [07-POM與GitLab-CI整合配置規範手冊.md](./doc/02-後續開發設計/07-POM與GitLab-CI整合配置規範手冊.md) ｜ [14-推送GitLab至Nexus查驗與排查指引.md](./doc/01-基礎設施架構/14-代碼推送GitLab至Nexus製品庫查驗與排查指引手冊.md) | 3 階段流水線、SonarQube 門禁、Tag 正式版發布與私庫查驗 |
 | **驗證微服務 (`demo-service`)** | [demo-service/README.md](./demo-service/README.md) | DDD + CQRS 實戰服務、Swagger UI 與 H2 Console 整合 |
-| **API 測試情境手冊 (分模組)** | [01-Demo綜合](./demo-service/doc/01-Demo綜合業務API測試情境手冊.md) ｜ [02-RabbitMQ](./demo-service/doc/02-RabbitMQ子模組API測試情境手冊.md) ｜ [03-Redis (含10k搶10)](./demo-service/doc/03-Redis子模組API測試情境手冊.md) | 各 Profile 全部 REST API 的 Request Data、預期結果與 H2 / Redis 檢核 SQL |
+| **API 測試情境手冊 (分模組)** | [01-Demo綜合](./demo-service/doc/01-Demo綜合業務API測試情境手冊.md) ｜ [02-RabbitMQ](./demo-service/doc/02-RabbitMQ子模組API測試情境手冊.md) ｜ [03-Redis (含10k搶10)](./demo-service/doc/03-Redis子模組API測試情境手冊.md) ｜ [04-S3Blob](./demo-service/doc/04-S3Blob子模組API測試情境手冊.md) | 各 Profile 全部 REST API 的 Request Data、預期結果與 H2 / Redis / S3 檢核方式 |
 | **技術儲備清單 (Backlog)** | [doc/BACKLOG.md](./doc/BACKLOG.md) | 後續規劃之 `amqp`、`blob`、`excel`、`pdf` 獨立切片藍圖 |
 
 ---
 
 ## 一、專案全景與核心特性
 
-- **8 大獨立子模組 (`blcpgt-infra-sdk`)**：`bom`、`core`、`starter-id`、`starter-jpa`、`starter-kafka`、`starter-rabbitmq`、`starter-redis`、`starter-web` 按需引入，嚴格零跨 Starter 耦合。
+- **9 大獨立子模組 (`blcpgt-infra-sdk`)**：`bom`、`core`、`starter-id`、`starter-jpa`、`starter-kafka`、`starter-rabbitmq`、`starter-redis`、`starter-s3blob`、`starter-web` 按需引入，嚴格零跨 Starter 耦合。
 - **100% 純 Java 核心基座 (`blcpgt-infra-core`)**：僅依賴 `slf4j-api`（零 Spring / JPA / Servlet / Lombok），統一承載 `ApiResponse`、`PageDataGottenResult`、`BaseEvent`、`TraceConstants`、`BaseException`、`CommonErrorCode`。
 - **雙重事件驅動架構 (Dual EDA)**：
   - **Kafka**：`KafkaMessagePublisher` + `BaseEventHandler<E>`（Jackson 3 純 JSON、`@KafkaListener` SpEL 自動掛載、MDC 透傳與冪等預留）。
   - **RabbitMQ**：支援 **AMQP 0.9.1 / AMQP 1.0 雙協議切換**、`RabbitDelayPublisher` / `RabbitMessagePublisher`、`BaseEventListener<E>` 零樣板消費、`DelayQueueTopology` 與毒丸防護。
-- **Redis 分散式鎖與高併發防護 (`blcpgt-infra-starter-redis`)**：Redisson 4.3.1（`DistributedLockOperator` Watchdog 自動續期 + 公平鎖、`RateLimiter` 令牌桶）結合 `StringRedisTemplate` + Jackson 3（`CacheOperator` 純 JSON 防雪崩／防穿透／單飛防擊穿、`IdempotencyStore` 原子防重）。
+- **Redis 分散式鎖與高併發防護 (`blcpgt-infra-starter-redis`)**：Redisson 4.3.1 原生引擎（`DistributedLockOperator` Watchdog 自動續期 + 公平鎖、`RateLimiter` 令牌桶、`CacheOperator` `StringCodec` + Jackson 3 純 JSON 防雪崩／防穿透／單飛防擊穿、`IdempotencyStore` 原子防重）。
+- **S3 協議中立物件儲存 (`blcpgt-infra-starter-s3blob`)**：AWS SDK v2（`2.61.4` + `apache5-client`）無痛對接 AWS S3 / MinIO / RustFS / Ceph RGW / Cloudflare R2 / 阿里雲 OSS，內建大檔自動 Multipart Upload、防 `../` 路徑穿越與內外網分離預簽名 URL。
 - **雙重發號與 Web 橫切能力**：64-bit 雪花主鍵 + DB 悲觀鎖日重置連號（`starter-id`）；Servlet `TraceIdFilter` 全鏈路追蹤 + `GlobalExceptionHandler` 統一封裝（`starter-web`）。
 
 ---
@@ -77,7 +78,8 @@ flowchart TD
 | **[blcpgt-infra-starter-kafka](./blcpgt-infra-sdk/blcpgt-infra-starter-kafka/)** | 僅依賴純 Java `core` | `KafkaMessagePublisher`、`EventMessage<E>`、`BaseEventHandler<E>` | [設計手冊](./doc/03-子模組設計/kafka/blcpgt-infra-starter-kafka-子模組介紹與設計手冊.md) ｜ [使用手冊](./doc/03-子模組設計/kafka/blcpgt-infra-starter-kafka-配置與使用手冊.md) |
 | **[blcpgt-infra-starter-rabbitmq](./blcpgt-infra-sdk/blcpgt-infra-starter-rabbitmq/)** | 僅依賴純 Java `core` | `RabbitDelayPublisher`、`RabbitMessagePublisher`、`BaseEventListener<E>`、`DelayQueueTopology`（AMQP 0.9.1 / 1.0） | [設計手冊](./doc/03-子模組設計/rabbitmq/blcpgt-infra-starter-rabbitmq-子模組介紹與設計手冊.md) ｜ [使用手冊](./doc/03-子模組設計/rabbitmq/blcpgt-infra-starter-rabbitmq-配置與使用手冊.md) ｜ [雙協議解析](./doc/03-子模組設計/rabbitmq/blcpgt-infra-starter-rabbitmq-雙協議架構與設計手冊.md) |
 | **[blcpgt-infra-starter-redis](./blcpgt-infra-sdk/blcpgt-infra-starter-redis/)** | 僅依賴純 Java `core` | `DistributedLockOperator`（Watchdog + 公平鎖）、`CacheOperator`（純 JSON 防擊穿）、`IdempotencyStore`、`RateLimiter` | [架構規格書](./doc/03-子模組設計/redis/blcpgt-infra-starter-redis-架構與規格設計手冊.md) ｜ [使用手冊](./doc/03-子模組設計/redis/blcpgt-infra-starter-redis-配置與使用手冊.md) |
-| **[blcpgt-infra-starter-web](./blcpgt-infra-sdk/blcpgt-infra-starter-web/)** | 僅依賴純 Java `core` | `TraceIdFilter`（`X-Trace-Id` + MDC）、`GlobalExceptionHandler`（統一 `ApiResponse`） | [介紹與使用手冊](./doc/03-子模組設計/web/blcpgt-infra-starter-web-子模組介紹與使用手冊.md) |
+| **[blcpgt-infra-starter-s3blob](./blcpgt-infra-sdk/blcpgt-infra-starter-s3blob/)** | 僅依賴純 Java `core` | `BlobStorageOperator`（自動分片／串流／批次刪除）、`BlobPresignOperator`（內外網預簽名）、`BlobKeyNamingStrategy` | [架構規格書](./doc/03-子模組設計/s3blob/blcpgt-infra-starter-s3blob-架構與規格設計手冊.md) ｜ [使用手冊](./doc/03-子模組設計/s3blob/blcpgt-infra-starter-s3blob-配置與使用手冊.md) |
+| **[blcpgt-infra-starter-web](./blcpgt-infra-sdk/blcpgt-infra-starter-web/)** | 僅依賴純 Java `core` | `TraceIdFilter`（`X-Trace-Id` + MDC）、`GlobalExceptionHandler`（動態 HTTP 狀態碼 + 統一 `ApiResponse`） | [介紹與使用手冊](./doc/03-子模組設計/web/blcpgt-infra-starter-web-子模組介紹與使用手冊.md) |
 
 ### 2. 端到端驗證微服務 ([demo-service/](./demo-service/))
 
@@ -88,6 +90,7 @@ flowchart TD
 | **`demo`** | `com.infra.demo` | DDD + CQRS（Direct DB Projection）、雪花 ID + DB 連號、JPA 審計、Kafka DLQ 與消費端 Redis 鎖 | [01-Demo綜合業務API測試情境手冊.md](./demo-service/doc/01-Demo綜合業務API測試情境手冊.md) |
 | **`rabbitmq`** | `com.infra.rabbitmq` | AMQP 0.9.1 / 1.0 雙協議切換、`BaseEvent` / `DelayTaskEnvelope` 延遲投遞、`BaseEventListener` 消費 | [02-RabbitMQ子模組API測試情境手冊.md](./demo-service/doc/02-RabbitMQ子模組API測試情境手冊.md) |
 | **`redis`** | `com.infra.redis` | 單一職責 CQRS UseCase、分散式鎖（Watchdog/公平鎖）、**10,000 搶 10 寫入 DB 訂單表**、限流落庫表、冪等、單飛防擊穿 | [03-Redis子模組API測試情境手冊.md](./demo-service/doc/03-Redis子模組API測試情境手冊.md) ｜ [壓測腳本目錄](./demo-service/scripts/) |
+| **`s3blob`** | `com.infra.s3blob` | S3 協議中立上傳／大檔自動分片、串流下載、HEAD 查驗、伺服器端複製、批次刪除、內外網預簽名直傳與防路徑穿越 | [04-S3Blob子模組API測試情境手冊.md](./demo-service/doc/04-S3Blob子模組API測試情境手冊.md) ｜ [自動化驗收腳本](./demo-service/scripts/test-s3blob-sample-api.ps1) |
 
 ---
 
@@ -204,4 +207,4 @@ flowchart LR
   1. `build-and-test`：`mvn clean test` + JaCoCo 覆蓋率報告。
   2. `sonarqube-check`：推送至 `dev` / `main` / Tag 時自動執行 SonarQube 掃描與 Quality Gate 門禁。
   3. `deploy-snapshot` / `deploy-release`：`dev` 分支自動發布至 Nexus `maven-snapshots`；`v*.*.*` Tag 自動發布正式版至 `maven-releases`（詳見 [10-GitLab-CI的Tag機制與版本發布策略指引.md](./doc/01-基礎設施架構/10-GitLab-CI的Tag機制與版本發布策略指引.md)）。
-- **技術儲備規劃**：通用 AMQP 1.0（`starter-amqp`）、物件儲存（`starter-blob`）、Excel 串流（`starter-excel`）與 PDF 生成（`starter-pdf`），完整設計規劃與進度請見 [doc/BACKLOG.md](./doc/BACKLOG.md)。
+- **技術儲備規劃**：通用 AMQP 1.0（`starter-amqp`）、S3 協議物件儲存（`starter-s3blob`）、Excel 串流（`starter-excel`）與 PDF 生成（`starter-pdf`），完整設計規劃與進度請見 [doc/BACKLOG.md](./doc/BACKLOG.md)。

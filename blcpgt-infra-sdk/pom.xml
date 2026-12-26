@@ -31,6 +31,7 @@
         <module>blcpgt-infra-starter-id</module>
         <module>blcpgt-infra-starter-web</module>
         <module>blcpgt-infra-starter-redis</module>
+        <module>blcpgt-infra-starter-s3blob</module>
     </modules>
 
     <!-- 全域環境與屬性配置 -->
@@ -40,6 +41,7 @@
         <maven.compiler.target>21</maven.compiler.target>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <redisson.version>4.3.1</redisson.version>
+        <aws.sdk.version>2.61.4</aws.sdk.version>
 
         <!-- SonarQube 內部連線位址 (Docker 網路端點) -->
         <sonar.host.url>http://infra-sonarqube:9000</sonar.host.url>
@@ -88,9 +90,21 @@
                 <version>${project.version}</version>
             </dependency>
             <dependency>
+                <groupId>com.blcpgt.sdk</groupId>
+                <artifactId>blcpgt-infra-starter-s3blob</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
                 <groupId>org.redisson</groupId>
                 <artifactId>redisson-spring-boot-starter</artifactId>
                 <version>${redisson.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>bom</artifactId>
+                <version>${aws.sdk.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
         </dependencies>
     </dependencyManagement>

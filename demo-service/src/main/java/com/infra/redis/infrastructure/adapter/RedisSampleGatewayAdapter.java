@@ -9,6 +9,7 @@ import com.blcpgt.sdk.redis.infra.support.RedisKeyPrefixResolver;
 import com.infra.redis.application.contract.HotItemGottenResult;
 import com.infra.redis.application.contract.RedisSdkStatusGottenResult;
 import com.infra.redis.application.port.out.RedisSampleGatewayPort;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -28,6 +29,7 @@ import java.util.function.Supplier;
  * @since 1.0.0
  */
 @Component
+@ConditionalOnProperty(prefix = "blcpgt.redis", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class RedisSampleGatewayAdapter implements RedisSampleGatewayPort {
 
     private final DistributedLockOperator distributedLockOperator;

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     TC-06 專項輔助腳本：熱點商品冷啟動高併發連點 — 驗證單飛防擊穿 (Single-Flight)
 .DESCRIPTION

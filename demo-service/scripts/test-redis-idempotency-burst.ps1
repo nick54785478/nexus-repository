@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     TC-05 專項輔助腳本：模擬極速併發連點相同 RequestId 驗證冪等防重送與異常釋放重試
 .DESCRIPTION

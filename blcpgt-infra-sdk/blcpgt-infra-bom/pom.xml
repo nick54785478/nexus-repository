@@ -55,10 +55,16 @@
                 <artifactId>blcpgt-infra-starter-web</artifactId>
                 <version>${project.version}</version>
             </dependency>
-            <!-- Redis 獨立切片 (Redisson 4.x 分散式鎖/限流 + Jackson 3 純 JSON 快取/冪等) -->
+            <!-- Redis 獨立切片 (Redisson 4.x 分散式鎖/限流 + 原生 StringCodec 純 JSON 快取/冪等) -->
             <dependency>
                 <groupId>com.blcpgt.sdk</groupId>
                 <artifactId>blcpgt-infra-starter-redis</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <!-- S3 協議中立物件儲存切片 (AWS SDK v2：支援 AWS S3 / MinIO / RustFS / Ceph / R2 / OSS) -->
+            <dependency>
+                <groupId>com.blcpgt.sdk</groupId>
+                <artifactId>blcpgt-infra-starter-s3blob</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

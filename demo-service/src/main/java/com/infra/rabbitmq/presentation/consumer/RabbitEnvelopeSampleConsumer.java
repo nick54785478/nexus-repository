@@ -10,6 +10,7 @@ import com.infra.rabbitmq.config.RabbitSampleTopologyConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.ObjectMapper;
 
@@ -31,6 +32,7 @@ import java.time.Duration;
  * @since 1.0.0
  */
 @Component
+@ConditionalOnProperty(prefix = "blcpgt.redis", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class RabbitEnvelopeSampleConsumer extends BaseEventListener<DelayTaskEnvelope<DelaySampleTriggeredEvent>> {
 
     private static final Logger log = LoggerFactory.getLogger(RabbitEnvelopeSampleConsumer.class);

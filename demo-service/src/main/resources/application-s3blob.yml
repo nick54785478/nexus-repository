@@ -1,0 +1,58 @@
+# ==============================================================================
+# S3Blob 子模組獨立測試配置 (Profile: s3blob)
+# 對應套件：com.infra.s3blob
+# 涵蓋範圍：專注驗證 blcpgt-infra-starter-s3blob 跨 S3 中間件物件上傳、大檔自動分片、
+#           串流下載、中繼查詢、伺服器端複製、批次刪除與內外網分離預簽名直傳／下載
+# ==============================================================================
+
+spring:
+  # 1. 獨立測試 S3Blob 時排除 Redis/Redisson 自動裝配，確保僅起本機 RustFS 即可零錯誤啟動
+  autoconfigure:
+    exclude:
+      - org.redisson.spring.starter.RedissonAutoConfigurationV4
+      - org.springframework.boot.data.redis.autoconfigure.DataRedisAutoConfiguration
+
+  # 2. 提高 Spring MVC Multipart 上傳上限，以利實測 >10MB 大檔自動走 S3 Multipart Upload
+  servlet:
+    multipart:
+      max-file-size: 100MB
+      max-request-size: 100MB
+
+  # 3. 停用 Kafka / RabbitMQ 監聽自動啟動
+  kafka:
+    listener:
+      auto-startup: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false
+      direct:
+        auto-startup: false
+
+# 4. S3Blob SDK 獨立測試配置（關閉 Redis SDK 避免啟動連 6379；預設對接本機 RustFS）
+blcpgt:
+  redis:
+    enabled: false
+  s3blob:
+    enabled: true
+    default-bucket: ${S3_BUCKET:demo-bucket}
+    key-prefix: demo-service
+    auto-create-bucket: true                      # 開發測試環境首次上傳自動建桶
+    endpoint: ${S3_ENDPOINT:http://localhost:9000}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:http://localhost:9000}
+    region: ${S3_REGION:us-east-1}
+    access-key: "${S3_ACCESS_KEY:rustfsadmin}"
+    secret-key: "${S3_SECRET_KEY:rustfssecret123}"
+    path-style-access: ${S3_PATH_STYLE:true}
+    chunked-encoding-enabled: false
+    checksum-when-required: true
+    multipart-threshold: 10MB
+    multipart-part-size: 5MB
+    max-in-memory-bytes: 10MB
+    presign:
+      enabled: true
+      default-expiry: 15m
+      max-expiry: 7d
+    connect-timeout: 5s
+    read-timeout: 30s
+    max-connections: 50

@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>com.blcpgt.sdk</groupId>
+        <artifactId>blcpgt-infra-sdk</artifactId>
+        <version>1.0.0-SNAPSHOT</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>blcpgt-infra-starter-s3blob</artifactId>
+    <packaging>jar</packaging>
+
+    <name>blcpgt-infra-starter-s3blob</name>
+    <description>Standalone S3-Protocol Object Storage Starter (AWS SDK v2: AWS S3 / MinIO / RustFS / Ceph RGW / Cloudflare R2 / OSS)</description>
+
+    <dependencies>
+        <!-- 唯一內部依賴：純 Java 核心基座（僅使用 BaseException / CommonErrorCode，嚴格零其餘子模組耦合） -->
+        <dependency>
+            <groupId>com.blcpgt.sdk</groupId>
+            <artifactId>blcpgt-infra-core</artifactId>
+        </dependency>
+
+        <!-- Spring Boot 自動裝配基礎（零 Web/JPA/MQ/Redis 依賴，純 Worker 服務亦可引入） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+
+        <!-- AWS SDK for Java v2 S3 協議核心（排除非同步 Netty 用戶端避免不必要依賴膨脹） -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>s3</artifactId>
+            <exclusions>
+                <exclusion>
+                    <groupId>software.amazon.awssdk</groupId>
+                    <artifactId>netty-nio-client</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- AWS SDK v2 同步連線池 HTTP Client (Apache HttpClient 5) -->
+        <dependency>
+            <groupId>software.amazon.awssdk</groupId>
+            <artifactId>apache5-client</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- 單元測試與自動裝配測試 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+</project>

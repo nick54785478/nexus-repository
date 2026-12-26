@@ -98,6 +98,12 @@
             <artifactId>blcpgt-infra-starter-redis</artifactId>
         </dependency>
 
+        <!-- S3 協議中立物件儲存獨立切片 (AWS SDK v2: AWS S3 / MinIO / RustFS / Ceph / R2 / OSS) -->
+        <dependency>
+            <groupId>com.blcpgt.sdk</groupId>
+            <artifactId>blcpgt-infra-starter-s3blob</artifactId>
+        </dependency>
+
         <!-- 本地輕量內嵌 H2 資料庫 (驗證零外部相依) -->
         <dependency>
             <groupId>com.h2database</groupId>
@@ -158,11 +164,12 @@
 
     <build>
         <plugins>
-            <!-- 業務服務標準 Spring Boot 可執行 Fat JAR 外掛 -->
+            <!-- 業務服務標準 Spring Boot 可執行 Fat JAR 外掛（覆寫父 POM SDK Library 的 skip=true） -->
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
                 <configuration>
+                    <skip>false</skip>
                     <excludes>
                         <exclude>
                             <groupId>org.projectlombok</groupId>
