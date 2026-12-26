@@ -4,6 +4,7 @@ import com.blcpgt.sdk.s3blob.application.contract.BlobObjectMetadata;
 import com.blcpgt.sdk.s3blob.application.contract.BlobObjectStream;
 import com.blcpgt.sdk.s3blob.application.contract.BlobObjectSummary;
 import com.blcpgt.sdk.s3blob.application.contract.UploadBlobCommand;
+import com.blcpgt.sdk.s3blob.application.exception.BlobBucketNotFoundException;
 import com.blcpgt.sdk.s3blob.application.exception.BlobNotFoundException;
 import com.blcpgt.sdk.s3blob.application.exception.BlobStorageException;
 import com.blcpgt.sdk.s3blob.application.exception.BlobValidationException;
@@ -18,6 +19,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.util.unit.DataSize;
 import software.amazon.awssdk.core.ResponseInputStream;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
 import software.amazon.awssdk.services.s3.S3Client;
@@ -30,6 +32,7 @@ import software.amazon.awssdk.services.s3.model.CopyObjectResult;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadRequest;
 import software.amazon.awssdk.services.s3.model.CreateMultipartUploadResponse;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectsResponse;
 import software.amazon.awssdk.services.s3.model.DeletedObject;
@@ -40,9 +43,11 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
+import software.amazon.awssdk.services.s3.model.NoSuchBucketException;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
+import software.amazon.awssdk.services.s3.model.S3Error;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
 import software.amazon.awssdk.services.s3.model.UploadPartRequest;
@@ -280,5 +285,110 @@ class S3BlobStorageOperatorImplTest {
         List<BlobObjectSummary> list = storageOperator.listObjects("docs", 10);
         assertThat(list).hasSize(1);
         assertThat(list.get(0).objectKey()).isEqualTo("demo-service/docs/a.pdf");
+    }
+
+    /**
+     * Feature: 單筆刪除、小檔位元組下載與批次刪除邊界分支
+     * Scenario: 驗證 delete 預設重載、downloadAsBytes 正常與串流超限、deleteBatch 空清單與部分失敗異常
+     * Given S3Client 回傳正常小檔、未知長度超限串流與批次刪除錯誤回應
+     * When 呼叫 delete()、downloadAsBytes() 與 deleteBatch()
+     * Then 應正確執行單筆刪除、回傳小檔位元組、攔截串流超限與回報批次刪除異常
+     */
+    @Test
+    @DisplayName("Feature: S3 儲存操作 - Scenario: delete、downloadAsBytes 正常/串流超限與 deleteBatch 錯誤處理")
+    void shouldHandleDeleteDownloadAsBytesAndBatchDeleteEdgeCases() {
+        storageOperator.delete("docs/old.txt");
+        verify(s3Client).deleteObject(any(DeleteObjectRequest.class));
+
+        byte[] small = "abc".getBytes(StandardCharsets.UTF_8);
+        when(s3Client.getObject(any(GetObjectRequest.class)))
+                .thenReturn(new ResponseInputStream<>(
+                        GetObjectResponse.builder().contentLength((long) small.length).build(),
+                        AbortableInputStream.create(new ByteArrayInputStream(small))))
+                .thenReturn(new ResponseInputStream<>(
+                        GetObjectResponse.builder().contentLength(-1L).build(),
+                        AbortableInputStream.create(new ByteArrayInputStream(new byte[5000]))));
+
+        assertThat(storageOperator.downloadAsBytes("docs/small.txt")).isEqualTo(small);
+        assertThatThrownBy(() -> storageOperator.downloadAsBytes("docs/unknown-big.bin"))
+                .isInstanceOf(BlobValidationException.class);
+
+        assertThat(storageOperator.deleteBatch(List.of())).isZero();
+        when(s3Client.deleteObjects(any(DeleteObjectsRequest.class)))
+                .thenReturn(DeleteObjectsResponse.builder()
+                        .errors(S3Error.builder().key("k1").message("AccessDenied").build())
+                        .build());
+        assertThatThrownBy(() -> storageOperator.deleteBatch(List.of("k1")))
+                .isInstanceOf(BlobStorageException.class);
+    }
+
+    /**
+     * Feature: Bucket 不存在 (NoSuchBucket)、連線異常與邊界參數校驗
+     * Scenario: 驗證 NoSuchBucketException 轉譯為 BlobBucketNotFoundException (404)、空串流分片退回單次 PUT 與非法參數攔截
+     * Given S3Client 拋出 NoSuchBucketException 與 SdkClientException
+     * When 呼叫 upload / download / stat / delete / copy / listObjects
+     * Then 應準確轉譯為 BlobBucketNotFoundException、BlobStorageException 與 BlobValidationException
+     */
+    @Test
+    @DisplayName("Feature: S3 儲存操作 - Scenario: NoSuchBucketException (404)、連線異常與空串流分片退避驗證")
+    void shouldTranslateBucketNotFoundSdkErrorsAndEmptyMultipartStream() {
+        // 空串流走 Multipart -> 自動 abort 並退回單次空 PUT
+        when(s3Client.createMultipartUpload(any(CreateMultipartUploadRequest.class)))
+                .thenReturn(CreateMultipartUploadResponse.builder().uploadId("up-empty").build());
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+                .thenReturn(PutObjectResponse.builder().eTag("\"empty-etag\"").build());
+        BlobObjectMetadata emptyMeta = storageOperator.upload(
+                UploadBlobCommand.ofStream("docs/empty.txt", new ByteArrayInputStream(new byte[0]), -1L, "text/plain"));
+        verify(s3Client).abortMultipartUpload(any(AbortMultipartUploadRequest.class));
+        assertThat(emptyMeta.size()).isZero();
+
+        // NoSuchBucketException -> BlobBucketNotFoundException (404)
+        when(s3Client.getObject(any(GetObjectRequest.class)))
+                .thenThrow(NoSuchBucketException.builder().message("NoSuchBucket").build());
+        assertThatThrownBy(() -> storageOperator.download("missing-bucket", "a.txt"))
+                .isInstanceOf(BlobBucketNotFoundException.class)
+                .satisfies(ex -> {
+                    BlobBucketNotFoundException bEx = (BlobBucketNotFoundException) ex;
+                    assertThat(bEx.getBucket()).isEqualTo("missing-bucket");
+                    assertThat(bEx.getCode()).isEqualTo(404);
+                });
+
+        when(s3Client.headObject(any(HeadObjectRequest.class)))
+                .thenThrow(NoSuchBucketException.builder().message("NoSuchBucket").build());
+        assertThatThrownBy(() -> storageOperator.stat("missing-bucket", "a.txt"))
+                .isInstanceOf(BlobBucketNotFoundException.class);
+
+        when(s3Client.deleteObject(any(DeleteObjectRequest.class)))
+                .thenThrow(NoSuchBucketException.builder().message("NoSuchBucket").build());
+        assertThatThrownBy(() -> storageOperator.delete("missing-bucket", "a.txt"))
+                .isInstanceOf(BlobBucketNotFoundException.class);
+
+        when(s3Client.listObjectsV2(any(ListObjectsV2Request.class)))
+                .thenThrow(NoSuchBucketException.builder().message("NoSuchBucket").build());
+        assertThatThrownBy(() -> storageOperator.listObjects("missing-bucket", "", 10))
+                .isInstanceOf(BlobBucketNotFoundException.class);
+
+        when(s3Client.copyObject(any(CopyObjectRequest.class)))
+                .thenThrow(NoSuchKeyException.builder().message("NoSuchKey").build());
+        assertThatThrownBy(() -> storageOperator.copy(null, "no.txt", null, "dst.txt"))
+                .isInstanceOf(BlobNotFoundException.class)
+                .satisfies(ex -> {
+                    BlobNotFoundException nEx = (BlobNotFoundException) ex;
+                    assertThat(nEx.getBucket()).isEqualTo("demo-bucket");
+                    assertThat(nEx.getObjectKey()).isEqualTo("demo-service/no.txt");
+                });
+
+        // SdkClientException -> BlobStorageException (503)
+        when(s3Client.putObject(any(PutObjectRequest.class), any(RequestBody.class)))
+                .thenThrow(SdkClientException.create("network down"));
+        assertThatThrownBy(() -> storageOperator.upload(UploadBlobCommand.ofBytes("docs/net.txt", new byte[]{1}, "text/plain")))
+                .isInstanceOf(BlobStorageException.class);
+
+        // 非法 maxKeys 與缺少 defaultBucket -> BlobValidationException
+        assertThatThrownBy(() -> storageOperator.listObjects("docs", 0))
+                .isInstanceOf(BlobValidationException.class);
+        properties.setDefaultBucket("");
+        assertThatThrownBy(() -> storageOperator.exists("docs/a.txt"))
+                .isInstanceOf(BlobValidationException.class);
     }
 }

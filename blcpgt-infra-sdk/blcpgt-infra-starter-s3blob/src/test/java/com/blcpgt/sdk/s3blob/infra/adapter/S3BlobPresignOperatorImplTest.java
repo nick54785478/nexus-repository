@@ -1,6 +1,7 @@
 package com.blcpgt.sdk.s3blob.infra.adapter;
 
 import com.blcpgt.sdk.s3blob.application.contract.PresignedBlobUrl;
+import com.blcpgt.sdk.s3blob.application.exception.BlobStorageException;
 import com.blcpgt.sdk.s3blob.application.exception.BlobValidationException;
 import com.blcpgt.sdk.s3blob.config.S3BlobSdkProperties;
 import com.blcpgt.sdk.s3blob.infra.support.BlobKeySanitizer;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 import software.amazon.awssdk.services.s3.presigner.model.GetObjectPresignRequest;
 import software.amazon.awssdk.services.s3.presigner.model.PresignedGetObjectRequest;
@@ -122,5 +124,15 @@ class S3BlobPresignOperatorImplTest {
                 .isInstanceOf(BlobValidationException.class);
         assertThatThrownBy(() -> presignOperator.presignDownload(null, "a.txt", Duration.ofDays(8), null))
                 .isInstanceOf(BlobValidationException.class);
+
+        when(s3Presigner.presignGetObject(any(GetObjectPresignRequest.class)))
+                .thenThrow(SdkClientException.create("signing failed"));
+        assertThatThrownBy(() -> presignOperator.presignDownload("a.txt"))
+                .isInstanceOf(BlobStorageException.class);
+
+        when(s3Presigner.presignPutObject(any(PutObjectPresignRequest.class)))
+                .thenThrow(SdkClientException.create("signing failed"));
+        assertThatThrownBy(() -> presignOperator.presignUpload("a.txt", null))
+                .isInstanceOf(BlobStorageException.class);
     }
 }
