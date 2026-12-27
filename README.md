@@ -1,4 +1,16 @@
-# Infra Project (個人微服務基礎設施 SDK 與 DevOps 製品中心)
+# 我的微服務基礎設施 SDK 與 DevOps 製品中心（blcpgt-infra-sdk）
+
+![Java](https://img.shields.io/badge/Java-21-ED8B00)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-4c1)
+![SDK Modules](https://img.shields.io/badge/SDK%20Modules-BOM%20%2B%20Core%20%2B%207%20Starters-007EC6)
+![Cache & Storage](https://img.shields.io/badge/Cache%20%26%20Storage-Redisson%20%2F%20S3%20%2F%20RustFS-D9534F)
+![Architecture](https://img.shields.io/badge/Architecture-DDD%20%2F%20Hexagonal%20%2F%20CQRS-8A2BE2)
+
+![Messaging](https://img.shields.io/badge/Messaging-Kafka%20%2F%20RabbitMQ%20AMQP%200.9.1%20%26%201.0-007EC6)
+![DevOps](https://img.shields.io/badge/DevOps-GitLab%20CI%20%2F%20SonarQube%20%2F%20Nexus%203-007EC6)
+![API Docs](https://img.shields.io/badge/API%20Docs-SpringDoc%20OpenAPI%203-007EC6)
+![Quality Gate](https://img.shields.io/badge/SonarQube-Quality%20Gate%20Passed-4c1)
+![Tests](https://img.shields.io/badge/Tests-176%20%2F%20176%20Passing-4c1)
 
 本專案為微服務架構打造端到端的 **DevOps 自動化交付、私有製品治理中心與個人基礎設施 SDK (`blcpgt-infra-sdk`)**，採用 **Spring Boot 4.2.0 + Java 21** 建構，核心聚焦於：
 1. **Nexus 3 私有製品庫治理**：建立標準三層製品庫（`maven-releases` 正式庫、`maven-snapshots` 快照庫、`maven-public` 統一聚合群組），提供 `blcpgt-infra-bom` 版本鎖定與下游微服務防腐引入機制。
@@ -12,12 +24,12 @@
 | 分類 | 入口文件 | 內容重點 |
 | :--- | :--- | :--- |
 | **全站文件總目錄** | [doc/README.md](./doc/README.md) | 全站架構、DevOps 維運、子模組設計與使用手冊完整清單 |
-| **SDK 架構演進與規範** | [16-個人SDK架構演進設計手冊.md](./doc/02-後續開發設計/16-個人SDK架構演進設計_從Port-Adapter轉型標準Interface-Impl實踐手冊.md) ｜ [13-各子模組工程規範與依賴清單詳解.md](./doc/02-後續開發設計/13-各子模組工程規範與依賴清單詳解.md) | 精簡六角形範本分層紅線、8 大子模組 POM 依賴與導出契約 |
+| **SDK 架構演進與規範** | [16-個人SDK架構演進設計手冊.md](./doc/02-後續開發設計/16-個人SDK架構演進設計_從Port-Adapter轉型標準Interface-Impl實踐手冊.md) ｜ [13-各子模組工程規範與依賴清單詳解.md](./doc/02-後續開發設計/13-各子模組工程規範與依賴清單詳解.md) | 精簡六角形範本分層紅線、9 大子模組 POM 依賴與導出契約 |
 | **下游微服務接入指南** | [15-下游微服務引入Nexus私庫依賴與配置實踐手冊.md](./doc/02-後續開發設計/15-下游微服務引入Nexus私庫依賴與配置實踐手冊.md) | `~/.m2/settings.xml`、`blcpgt-infra-bom` 宣告與防 401 認證指引 |
 | **CI/CD 發布與查驗** | [07-POM與GitLab-CI整合配置規範手冊.md](./doc/02-後續開發設計/07-POM與GitLab-CI整合配置規範手冊.md) ｜ [14-推送GitLab至Nexus查驗與排查指引.md](./doc/01-基礎設施架構/14-代碼推送GitLab至Nexus製品庫查驗與排查指引手冊.md) | 3 階段流水線、SonarQube 門禁、Tag 正式版發布與私庫查驗 |
 | **驗證微服務 (`demo-service`)** | [demo-service/README.md](./demo-service/README.md) | DDD + CQRS 實戰服務、Swagger UI 與 H2 Console 整合 |
 | **API 測試情境手冊 (分模組)** | [01-Demo綜合](./demo-service/doc/01-Demo綜合業務API測試情境手冊.md) ｜ [02-RabbitMQ](./demo-service/doc/02-RabbitMQ子模組API測試情境手冊.md) ｜ [03-Redis (含10k搶10)](./demo-service/doc/03-Redis子模組API測試情境手冊.md) ｜ [04-S3Blob](./demo-service/doc/04-S3Blob子模組API測試情境手冊.md) | 各 Profile 全部 REST API 的 Request Data、預期結果與 H2 / Redis / S3 檢核方式 |
-| **技術儲備清單 (Backlog)** | [doc/BACKLOG.md](./doc/BACKLOG.md) | 後續規劃之 `amqp`、`blob`、`excel`、`pdf` 獨立切片藍圖 |
+| **技術儲備清單 (Backlog)** | [doc/BACKLOG.md](./doc/BACKLOG.md) | 後續規劃之 `amqp`、`excel`、`pdf` 等獨立切片藍圖（`redis` / `s3blob` 已落地） |
 
 ---
 
